@@ -1,0 +1,75 @@
+# Publishes the site from the run logs, on GitHub's runners: no machine of ours has to stay up.
+#
+# The run logs live in the `run-logs` release, one asset per package: a tarball of logs/<dir>/...
+# (.tar or .tgz), split as <name>.part-NN when over 2 GiB, with <name>.sha256 beside it. A machine
+# that finishes a game uploads its package there and starts this workflow:
+#   gh release upload run-logs <package>.tgz <package>.tgz.sha256 -R samcm/osrs-evals
+#   gh workflow run publish.yml -R samcm/osrs-evals
+# It unpacks every package, then runs site/publish.sh: export, character renders, end screenshots
+# and the `site-data` release, which starts viewer.yml to build and deploy the site image.
+name: publish
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: site/package.json
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q imagemagick ffmpeg >/dev/null
+          npm install -g agent-browser@0.38.1 >/dev/null
+          agent-browser install --with-deps >/dev/null
+
+      - name: Run logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dl=$(mktemp -d)
+          names=$(gh release view run-logs --json assets -q '.assets[].name' | grep -v '\.sha256$' | sed -E 's/\.part-[0-9]+$//' | sort -u)
+          for name in $names; do
+            gh release download run-logs -D "$dl" -p "$name" -p "$name.part-*" -p "$name.sha256"
+            if ls "$dl/$name".part-* >/dev/null 2>&1; then cat $(ls "$dl/$name".part-* | sort) > "$dl/$name" && rm "$dl/$name".part-*; fi
+            if [ -f "$dl/$name.sha256" ]; then (cd "$dl" && sha256sum -c --quiet "$name.sha256"); fi
+            tar -xf "$dl/$name"
+            rm -f "$dl/$name" "$dl/$name.sha256"
+          done
+          du -sh logs/* | sort -h | tail -20
+          df -h /
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          bash site/publish.sh

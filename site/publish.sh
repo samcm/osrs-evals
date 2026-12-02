@@ -7,6 +7,7 @@
 # under logs/ are not in git; the site data, if absent, comes from the `site-data` release, which
 # keeps what no export makes (summaries, facts, compares, character renders, end screenshots).
 # Needs Docker with buildx, bun, pnpm, agent-browser, ffmpeg, ImageMagick and an authenticated gh.
+# .github/workflows/publish.yml runs it with every log from the `run-logs` release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,6 +38,8 @@ if [ ! -f site/public/data/index.json ]; then
 fi
 
 git pull -q --rebase origin main
+runs() { python3 -c 'import json; print(len(json.load(open("site/public/data/index.json"))["runs"]))'; }
+before=$(runs)
 LOGS=()
 for d in logs/big-* logs/hq-*; do [ -d "$d" ] && LOGS+=("$d"); done
 python site/export.py "${LOGS[@]}" | cut -c1-200
@@ -47,7 +50,17 @@ built=0
 (cd site && pnpm install -s --frozen-lockfile && pnpm build >/dev/null) || built=$?
 mv .cache/site-data site/public/data
 [ "$built" = 0 ]
-amp orb services ensure >/dev/null
+if ! curl -sf localhost:7576/ -o /dev/null; then
+    WORLD=.cache/rs-world RUNS=logs bun viewer/serve.ts >/tmp/serve.log 2>&1 &
+    serve=$!
+    trap 'kill $serve 2>/dev/null' EXIT
+    for _ in $(seq 1 30); do curl -sf localhost:7576/ -o /dev/null && break; sleep 1; done
+fi
 timeout 1800 bun site/capture.ts | tail -1
 python site/export.py "${LOGS[@]}" | cut -c1-120
+after=$(runs)
+if [ "$after" -lt "$before" ] && [ -z "${ALLOW_FEWER_RUNS:-}" ]; then
+    echo "the export has $after runs, fewer than the $before published: not publishing (are run logs missing? ALLOW_FEWER_RUNS=1 publishes anyway)" >&2
+    exit 1
+fi
 site/publish-data.sh | tail -2
