@@ -43,11 +43,12 @@ jobs:
           package_json_file: site/package.json
       - uses: oven-sh/setup-bun@v2
 
+      # The runner image has Chrome; agent-browser drives it instead of downloading its own
       - name: Tools
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q imagemagick ffmpeg >/dev/null
           npm install -g agent-browser@0.38.1 >/dev/null
-          agent-browser install --with-deps >/dev/null
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
 
       - name: Run logs
         env:
