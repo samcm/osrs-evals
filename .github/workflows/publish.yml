@@ -11,6 +11,11 @@ name: publish
 
 on:
   workflow_dispatch:
+    inputs:
+      allow_fewer_runs:
+        description: Publish even if the export has fewer runs than the live site (after removing runs on purpose)
+        type: boolean
+        default: false
 
 concurrency:
   group: publish
@@ -70,6 +75,7 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          ALLOW_FEWER_RUNS: ${{ inputs.allow_fewer_runs && '1' || '' }}
         run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
