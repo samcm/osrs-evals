@@ -1,7 +1,7 @@
 # Builds the site image (viewer/Dockerfile: the site, rs-world and serve.ts, with no run data) and
 # the tools image site/publish-package.sh renders runs with, on every push to main, and pushes them
-# to GHCR as :main and :sha-<short>. Where the site runs pulls :main; it gets new runs by syncing
-# them from the releases (viewer/sync.ts), not from a new image. Started on another branch, it
+# to GHCR as :main and :sha-<short>. Where the site runs pulls :main; it gets new runs by running
+# the image's viewer/sync.ts, not from a new image. Started on another branch, it
 # pushes :<branch> instead of :main.
 name: viewer
 
@@ -48,7 +48,7 @@ jobs:
           build() { docker build -f viewer/Dockerfile --build-arg WORLD_IMAGE=rs-sdk:71d949d "$@" .; }
           build --target tools -t "$TOOLS:$tag" -t "$TOOLS:sha-$short"
           build -t "$IMAGE:$tag" -t "$IMAGE:sha-$short"
-          docker run --rm -d --name viewer -p 7576:7576 -e SYNC_REPO= "$IMAGE:$tag"
+          docker run --rm -d --name viewer -p 7576:7576 "$IMAGE:$tag"
           for i in $(seq 1 30); do curl -sf localhost:7576/ -o /dev/null && break; sleep 1; done
           curl -sf localhost:7576/ -o /dev/null && curl -sf localhost:7576/world/ -o /dev/null
           docker exec viewer python3 /viewer/export/export.py --out /data >/dev/null

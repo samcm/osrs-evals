@@ -1,18 +1,19 @@
-// Keeps the data dir in step with what is published: each run package's bundle in the `site-runs`
+// Keeps a data dir in step with what is published: each run package's bundle in the `site-runs`
 // release (the ones its manifest.json lists, site/bundles.py) and the run summaries in the
-// `summaries` release (told.tgz, site/summarize.py). Every SYNC_SECONDS it asks GitHub where each of
-// those two files is now (a re-upload moves it), installs what changed, and rebuilds index.json and
-// the eval files from the rows (site/export.py with no logs, in seconds). serve.ts starts it when
-// SYNC_REPO is set:
+// `summaries` release (told.tgz, site/summarize.py). It asks GitHub where each of those two files is
+// now (a re-upload moves it), installs what changed, and rebuilds index.json and the eval files from
+// the rows (site/export.py with no logs, in seconds). serve.ts only reads the data dir, so the site
+// itself needs no network; this runs beside it with the same data dir:
 //
-//   SYNC_REPO=samcm/osrs-evals DATA=<data dir> EXPORT=site/export.py bun viewer/serve.ts
+//   SYNC_REPO=samcm/osrs-evals DATA=<data dir> EXPORT=site/export.py bun viewer/sync.ts [--once]
 //
-// What it has installed is in <DATA>/.sync/state.json; a bundle replaced or taken out of the manifest
-// takes its files with it, unless another bundle has them too.
+// --once checks once and exits (for a timer); without it, it checks every SYNC_SECONDS. What it has
+// installed is in <DATA>/.sync/state.json; a bundle replaced or taken out of the manifest takes its
+// files with it, unless another bundle has them too.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { dirname, join, relative } from 'path';
 
-const REPO = process.env.SYNC_REPO!;
+const REPO = process.env.SYNC_REPO ?? 'samcm/osrs-evals';
 const DATA = process.env.DATA ?? 'site/public/data';
 const EXPORT = process.env.EXPORT ?? 'site/export.py';
 const PYTHON = process.env.PYTHON ?? 'python3';
@@ -137,8 +138,15 @@ async function cycle() {
 }
 
 mkdirSync(DIR, { recursive: true });
-log(`${REPO} -> ${DATA}, every ${EVERY / 1000}s`);
-while (true) {
-    await cycle().catch((e) => log(`failed: ${e}`));
-    await Bun.sleep(EVERY);
+if (process.argv.includes('--once')) {
+    await cycle().catch((e) => {
+        log(`failed: ${e}`);
+        process.exit(1);
+    });
+} else {
+    log(`${REPO} -> ${DATA}, every ${EVERY / 1000}s`);
+    while (true) {
+        await cycle().catch((e) => log(`failed: ${e}`));
+        await Bun.sleep(EVERY);
+    }
 }

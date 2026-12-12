@@ -2,8 +2,6 @@
 //
 //   bun viewer/serve.ts     SITE=site/dist  DATA=site/public/data  WORLD=<rs-world build>  RUNS=logs  PORT=7576
 //
-// With SYNC_REPO set it also keeps DATA in step with the published runs (viewer/sync.ts).
-//
 // GET /...                 the site (single-page app: unknown paths get index.html)
 // GET /data/...            the exported runs (site/export.py)
 // GET /world/...           rs-world, with the cross-origin isolation headers it needs
@@ -364,4 +362,3 @@ function stream(s: Session, m: any) {
 }
 
 console.log(`eval site on http://localhost:${PORT} (site: ${SITE}, data: ${DATA}, rs-world: ${WORLD}, live runs under: ${RUNS})`);
-if (process.env.SYNC_REPO) import('./sync.ts');
