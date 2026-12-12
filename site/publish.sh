@@ -37,6 +37,12 @@ if [ ! -f site/public/data/index.json ]; then
         | tar -xzf - -C site/public
 fi
 
+# Run summaries (site/summarize.py) are written elsewhere and kept in the `summaries` release, so a
+# publish never loses ones written while it ran
+if gh release view summaries >/dev/null 2>&1; then
+    gh release download summaries -p told.tgz -O - | tar -xzf - -C site/public/data
+fi
+
 git pull -q --rebase origin main
 runs() { python3 -c 'import json; print(len(json.load(open("site/public/data/index.json"))["runs"]))'; }
 before=$(runs)
