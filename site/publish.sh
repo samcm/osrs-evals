@@ -62,8 +62,8 @@ if ! curl -sf localhost:7576/ -o /dev/null; then
     trap 'kill $serve 2>/dev/null' EXIT
     for _ in $(seq 1 30); do curl -sf localhost:7576/ -o /dev/null && break; sleep 1; done
 fi
+# capture.ts lists the screenshots it takes in the data itself, so no second export
 timeout 1800 bun site/capture.ts | tail -1
-python site/export.py "${LOGS[@]}" | cut -c1-120
 after=$(runs)
 if [ "$after" -lt "$before" ] && [ -z "${ALLOW_FEWER_RUNS:-}" ]; then
     echo "the export has $after runs, fewer than the $before published: not publishing (are run logs missing? ALLOW_FEWER_RUNS=1 publishes anyway)" >&2

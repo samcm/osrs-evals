@@ -19,6 +19,7 @@ import argparse
 import bisect
 import gc
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -1426,8 +1427,28 @@ def export(log_dirs: list[str], price_source: str, out: Path):
     models = {canonical_model(h.eval.model) for h in headers}
     prices = load_prices(catalog, models)
     facts = model_facts(catalog, models)
+    # A log's exported runs are cached beside the data, keyed by the log's size and mtime and by this
+    # script, so a publish reads only the logs that are new or changed
+    cache_dir = out / ".cache"
+    cache_dir.mkdir(exist_ok=True)
+    code = hashlib.sha256(Path(__file__).read_bytes() + QUESTS.read_bytes() + ITEMS.read_bytes() if QUESTS.exists() and ITEMS.exists() else Path(__file__).read_bytes()).hexdigest()[:16]
+    used_cache = set()
     log = None
     for info in infos:
+        key = hashlib.sha256(f"{code}|{info.name}|{info.size}|{info.mtime}|{price_source}".encode()).hexdigest()[:32]
+        cached = cache_dir / f"{key}.json"
+        used_cache.add(cached.name)
+        if cached.exists():
+            c = json.loads(cached.read_text())
+            if all((out / "runs" / f"{r['id']}.json").exists() for r in c["runs"]):
+                for r, evl, grid, seen in zip(c["runs"], c["evals"], c["grids"], c["seen"]):
+                    r["screenshot"] = f"runs/{r['id']}.jpg" if (out / "runs" / f"{r['id']}.jpg").exists() else None
+                    seen_items.update(seen)
+                    runs.append(r)
+                    evals.setdefault(r["eval"], evl)
+                    grids.setdefault(r["eval"], {})[r["id"]] = grid
+                continue
+        entry = {"runs": [], "evals": [], "grids": [], "seen": []}
         # One log in memory at a time: a long run's log alone takes a gigabyte or more
         log = None
         gc.collect()
@@ -1435,25 +1456,33 @@ def export(log_dirs: list[str], price_source: str, out: Path):
         # A finished eval-set, or one still playing (Sam: publish results as they come in): its finished
         # games are in the log, each scored, and a game still playing has no sample yet. A failed or
         # stopped log is held, not published.
-        if log.status not in ("success", "started") or not log.samples:
+        solver, solver_params, thinking = agent_of(log) if log.samples else (None, None, None)
+        if log.status not in ("success", "started") or not log.samples or solver == "command" or thinking == "off":
+            # A failed or stopped log is held; scripted programs play without a model; Sam: never a
+            # run with thinking off (their logs are kept, not published)
+            log.status == "success" and cached.write_text(json.dumps(entry))
             continue
-        solver, solver_params, thinking = agent_of(log)
-        if solver == "command":
-            continue  # scripted programs play without a model; the site is about models
         if thinking is None:
             print(f"skipped {info.name}: its solver pinned no thinking level")
             continue
-        if thinking == "off":
-            continue  # Sam: never a run with thinking off; their logs are kept, not published
         for s in log.samples:
             if s.error or not s.scores:
                 continue
             s = resolved(s)
             run, evl, detail, grid = export_sample(log, info, s, prices, quests, items, out, solver, solver_params, thinking)
-            seen_items.update(str(i) for changes in (detail["held"] or {}).values() for c in changes for k in HELD_TABLES for i in c.get(k, {}))
+            seen = sorted({str(i) for changes in (detail["held"] or {}).values() for c in changes for k in HELD_TABLES for i in c.get(k, {})})
+            seen_items.update(seen)
             runs.append(run)
             evals.setdefault(run["eval"], evl)
             grids.setdefault(run["eval"], {})[run["id"]] = grid
+            for k, v in (("runs", run), ("evals", evl), ("grids", grid), ("seen", seen)):
+                entry[k].append(v)
+        # A log still playing changes as games finish; only a finished one is cached
+        if log.status == "success":
+            cached.write_text(json.dumps(entry))
+    for f in cache_dir.iterdir():
+        if f.name not in used_cache:
+            f.unlink()
     runs.sort(key=lambda r: (r["eval"], r["model"], r["agent"], r["started"], r["epoch"]))
     keep = {r["id"] for r in runs}
     for f in (out / "runs").iterdir():  # this script's files of runs no longer in these logs
