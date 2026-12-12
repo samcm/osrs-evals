@@ -35,7 +35,6 @@ function file(root: string, path: string, fallback?: string, headers: Record<str
     let f = inside(root, path);
     if (!f || !existsSync(f) || statSync(f).isDirectory()) f = fallback ? join(root, fallback) : null;
     if (!f || !existsSync(f)) return new Response('not found', { status: 404 });
-    // Pages and the data's JSON change as runs are published; recordings and images never do
     const cache = f.endsWith('.html') || f.endsWith('.json') ? 'no-cache' : 'public, max-age=300';
     return new Response(Bun.file(f), { headers: { 'Cache-Control': cache, 'Cross-Origin-Resource-Policy': 'same-origin', ...headers } });
 }

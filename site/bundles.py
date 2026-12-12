@@ -74,7 +74,6 @@ def manifest() -> None:
         path = Path(tmp) / "manifest.json"
         path.write_text(json.dumps(data, indent=1))
         gh("release", "upload", BUNDLES, str(path), "--clobber", "-R", REPO)
-    # Older bundles of a package are no longer served
     for v in have.values():
         for b in v[:-1]:
             gh("api", "-X", "DELETE", f"repos/{REPO}/releases/assets/{b['id']}")

@@ -1,8 +1,8 @@
 # Builds the site image (viewer/Dockerfile: the site, rs-world and serve.ts, with no run data) and
 # the tools image site/publish-package.sh renders runs with, on every push to main, and pushes them
-# to GHCR as :main and :sha-<short> (the tools image as :tools-main and :tools-sha-<short>). Where the site runs pulls :main; it gets new runs by running
-# the image's viewer/sync.ts, not from a new image. Started on another branch, it
-# pushes :<branch> instead of :main.
+# to GHCR as :main and :sha-<short> (the tools image as :tools-main and :tools-sha-<short>). Where
+# the site runs pulls :main; it gets new runs by running the image's viewer/sync.ts, not from a new
+# image. Started on another branch, it pushes :<branch> instead of :main.
 name: viewer
 
 on:

@@ -47,7 +47,6 @@ serve=$!
 for _ in $(seq 1 30); do curl -sf "localhost:$PORT/world/" -o /dev/null && break; sleep 1; done
 DATA=$data timeout 1200 bun site/capture.ts "http://localhost:$PORT" | tail -2
 
-# The index and eval files are the server's to aggregate from every bundle's rows
 rm -rf "$data/index.json" "$data/evals"
 tar -czf "$work/$name" -C "$data" .
 gh release view site-runs -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \

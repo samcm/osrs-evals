@@ -37,7 +37,6 @@ COPY --from=world /opt/server/engine/data/pack /opt/server/engine/data/pack
 COPY --from=world /opt/server/content/pack/seq.pack /opt/server/content/pack/seq.pack
 COPY --from=rs-world /rs-world/build /rs-world
 
-# Python runs site/export.py's aggregation (standard library only) for sync.ts
 FROM python:3.12-slim-bookworm
 COPY --from=oven/bun:1-debian /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=rs-world /rs-world/build /viewer/world

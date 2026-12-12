@@ -501,8 +501,8 @@ everywhere: a faint dashed ring or underline on its icon, "≈" and one line of 
 - `pnpm typecheck` (`tsc -b`: plain `tsc --noEmit -p .` checks nothing here), `pnpm lint` (warnings
   fail too) and `pnpm build` pass; `pnpm format` before committing; `pnpm knip` for unused files,
   exports and dependencies.
-- Run the Vite dev server (`cd site && pnpm dev`), which serves `public/data` (the `site-data`
-  release, untarred into `public`), and look at every page you touched at 1440 and 390 wide, light
+- Run the Vite dev server (`cd site && pnpm dev`), which serves `public/data` (fill it with
+  `SYNC_REPO=samcm/osrs-evals DATA=site/public/data EXPORT=site/export.py bun viewer/sync.ts --once`), and look at every page you touched at 1440 and 390 wide, light
   and dark (`?theme=dark`), with agent-browser at device scale 2. `document.documentElement.scrollWidth` must equal the viewport width at 390.
 - Full-page captures show charts below the fold blank (they draw once scrolled into view), so
   scroll to each chart and capture the viewport to judge it.

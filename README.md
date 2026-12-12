@@ -281,12 +281,15 @@ bun viewer/serve.ts                                       # http://localhost:757
 The game art in `site/public/assets` (item, skill and quest icons, the world map) is regenerated from
 the game cache by `site/game/build.sh`; logos and their sources are in `site/public/assets/brands`.
 or in one image: `docker build -f viewer/Dockerfile -t rs-evals-viewer:71d949d .` and
-`docker run -p 7576:7576 rs-evals-viewer:71d949d`, with the data built in.
+`docker run -p 7576:7576 -v <data dir>:/data:ro rs-evals-viewer:71d949d`; the image has no run data.
 
 Every push to main builds that image in GitHub Actions (`.github/workflows/viewer.yml`) and pushes
 it to `ghcr.io/samcm/osrs-evals-viewer` as `:main` and `:sha-<commit>`; a deployment pulls `:main`.
-The data isn't in git, so after an export `site/publish-data.sh` uploads it as the `site-data`
-release and starts that build.
+Runs are published without it: after a game, its package goes to the `run-logs` release and
+`.github/workflows/publish.yml` turns that one package into a bundle of its site files in the
+`site-runs` release (`site/publish-package.sh`). Beside the server, `bun viewer/sync.ts` (same
+image) installs new bundles and the `summaries` release's run summaries into the data dir and
+rebuilds the index from them, so a game is on the site minutes after its upload.
 `site/AGENTS.md` has the rules for changing it.
 
 ## Where runs are stored

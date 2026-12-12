@@ -113,8 +113,10 @@ async function cycle() {
             save(state);
             log(`installed ${b.asset} (${got.length} files)`);
             changed = true;
-            // A first sync installs every bundle: show runs as they arrive
-            if (Date.now() - indexed > 60_000) await index();
+            if (Date.now() - indexed > 60_000) {
+                await index();
+                changed = false;
+            }
         }
         for (const pkg of Object.keys(state.bundles).filter((p) => !(p in manifest))) {
             remove(state, pkg);

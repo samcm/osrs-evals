@@ -4,7 +4,7 @@ with omp agents that read the runs' full logs, for the site.
     python site/summarize.py runs <logs dir> [...] [--data site/public/data] [--only <run id> ...]
     python site/summarize.py evals [--data site/public/data] [--only <eval id> ...]
 
-Run it after site/export.py and before site/publish-data.sh, with inspect_ai installed (it reads the
+Run it on the site's data (site/export.py's, or the live site's), with inspect_ai installed (it reads the
 logs) and omp (--omp, default the one on PATH) at the version evals/omp.py pins.
 
 `runs`: for each run, measures its facts (site/runlog.py: subagents, background jobs, accounts,

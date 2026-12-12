@@ -65,7 +65,6 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      # A rebuild leaves runners for new games
       max-parallel: ${{ inputs.rebuild && 8 || 32 }}
       matrix:
         package: ${{ fromJSON(needs.plan.outputs.packages) }}
