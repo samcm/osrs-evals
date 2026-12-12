@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 pkg=$1
 export GITHUB_REPOSITORY=${GITHUB_REPOSITORY:-samcm/osrs-evals}
-TOOLS=${TOOLS_IMAGE:-ghcr.io/samcm/osrs-evals-tools:main}
+TOOLS=${TOOLS_IMAGE:-ghcr.io/samcm/osrs-evals-viewer:tools-main}
 PORT=${CAPTURE_PORT:-7577}
 
 if [ -z "${FORCE:-}" ] && [ "$(python3 site/bundles.py stale "$pkg")" = "[]" ]; then

@@ -38,7 +38,7 @@ permissions:
 env:
   GH_TOKEN: ${{ github.token }}
   PACKAGE: ${{ inputs.package }}
-  TOOLS_IMAGE: ghcr.io/${{ github.repository_owner }}/osrs-evals-tools:${{ github.ref_name == 'main' && 'main' || github.ref_name }}
+  TOOLS_IMAGE: ghcr.io/${{ github.repository_owner }}/osrs-evals-viewer:tools-${{ github.ref_name == 'main' && 'main' || github.ref_name }}
 
 jobs:
   plan:
