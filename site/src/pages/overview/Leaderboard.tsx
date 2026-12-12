@@ -1,9 +1,10 @@
 /**
  * The overview: its one ranked list, the page's full width. Every pairing (a model in a harness) by
- * its points (lib/score.ts: up to 100 an eval, summed), then a cell per eval, headed by its sprite and name, with the
- * pairing's own result there on hover (a blank cell is an eval it didn't run), then what its runs
- * cost; fifty to a page. An eval only one pairing ran has no column: one cell compares nothing.
- * On a phone the eval cells sit under the pairing's name, so the score stays in view beside it.
+ * how many evals it wins (lib/score.ts), then a cell per eval in that eval's own units, headed by its
+ * sprite and name: its median amount, or on a quest its median time to finish or the stage it got to,
+ * the best on each eval marked (a blank cell is an eval it didn't run); then what its runs cost;
+ * fifty to a page. No score across evals: coins, levels and items don't add up. An eval only one pairing ran has no column: one cell compares nothing.
+ * On a phone the eval cells sit under the pairing's name, so its evals won stay in view beside it.
  * Sorting by any column is `?sort=`, the page `?page=`; a row opens the model's page, filtered to
  * the row's level and harness, and an eval's cell that model's runs of that eval.
  */
@@ -12,6 +13,7 @@ import { useMemo, type JSX } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
 import clsx from 'clsx';
+import { TrophyIcon } from '@heroicons/react/16/solid';
 import { DataTable } from '@/components/DataTable';
 import { Empty, Tip } from '@/components/bits';
 import { EvalMark, VariantLabel } from '@/components/marks';
@@ -19,8 +21,8 @@ import { PageSection } from '@/components/page';
 import { Popover, PopoverButton, PopoverPanel } from '@/components/Overlays/Popover';
 import type { Eval } from '@/data/types';
 import { evalArt, evalSlug } from '@/lib/evals';
-import { formatScore, type Pairing } from '@/lib/score';
-import { formatCost, formatDuration, formatInt } from '@/lib/format';
+import { compareResults, type EvalResult, type Pairing } from '@/lib/score';
+import { formatClock, formatCost, formatDecimal, formatDuration, formatInt } from '@/lib/format';
 import { resultValue } from '@/lib/runResult';
 import { median, sum } from '@/lib/stats';
 import { modelSlug } from '@/lib/series';
@@ -38,8 +40,23 @@ function resultText(pairing: Pairing, e: Eval): string {
   return `Median ${e.measure.toLowerCase()} ${formatInt(median(runs.map(resultValue)))}, over ${runs.length === 1 ? '1 run' : `${runs.length} runs`}`;
 }
 
+const formatPlace = (place: number | null): string =>
+  place == null ? '–' : `#${Number.isInteger(place) ? formatInt(place) : formatDecimal(place)}`;
+
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 }).format;
+
+/** A pairing's result on an eval as its cell shows it: an amount, a time to finish, or the stage reached. */
+function cellText(r: EvalResult, e: Eval): string {
+  if (e.target != null) {
+    if (r.finished > 0 && r.ticks != null) return formatClock((r.ticks * e.tick_ms) / 1000);
+    return `Stage ${formatInt(r.value)}`;
+  }
+  return r.value == null ? '–' : r.value >= 100_000 ? compact(r.value) : formatInt(r.value);
+}
+
 function HeatCell({ pairing, e, mark }: { pairing: Pairing; e: Eval; mark?: boolean }): JSX.Element | null {
   const s = pairing.evals.get(e.id);
+  const won = pairing.wins.includes(e.id);
   if (!s) return mark ? null : <span className="text-xs text-muted">–</span>;
   const { variant } = pairing;
   return (
@@ -56,13 +73,14 @@ function HeatCell({ pairing, e, mark }: { pairing: Pairing; e: Eval; mark?: bool
         )}
       >
         {mark && <EvalMark evalId={e.id} size={14} title="" />}
-        {formatScore(s.score)}
+        {won && <TrophyIcon aria-label="Best on this eval" className="size-3.5 text-foreground" />}
+        <span className={clsx(won && 'font-semibold text-foreground')}>{cellText(s, e)}</span>
       </Link>
     </Tip>
   );
 }
 
-/** How the score is made, on demand: what wins each eval, then how runs become one number. */
+/** How the leaderboard ranks, on demand: what wins each eval, then how pairings are ordered. */
 function Scoring({ evals }: { evals: Eval[] }): JSX.Element {
   return (
     <Popover>
@@ -82,20 +100,12 @@ function Scoring({ evals }: { evals: Eval[] }): JSX.Element {
           ))}
         </ul>
         <p>
-          Each eval gives up to 100 points for what the run did in the game, on a fixed scale, so a new model never
-          moves anyone else's score. Points are the run's own result, scaled against the game itself:
+          There's no score across evals: coins, levels and items don't add up. Each column is the eval's own result, the
+          median over the pairing's runs; a quest shows its median time to finish, or the stage reached when no run
+          finished. The trophy marks the best result on each eval.
         </p>
-        <ul className="flex list-disc flex-col gap-1 pl-4">
-          <li>Quest points: of the game's 145.</li>
-          <li>Total level: levels gained, of the 1,853 from a new character to every skill at 99.</li>
-          <li>Collection and team wealth: on a log scale, to 1,000 items and 10 million coins.</li>
-          <li>
-            A quest: 50 for finishing, plus up to 50 for how little of the game time it took; else 50 × how far it got.
-          </li>
-        </ul>
         <p>
-          A pairing's points are its average per eval, added up over every eval it ran. An eval it hasn't run adds
-          nothing.
+          Pairings rank by how many evals they win, then how many they ran. Sort by any eval's column to rank on it.
         </p>
       </PopoverPanel>
     </Popover>
@@ -136,7 +146,7 @@ export function Leaderboard({
           id: 'pairing',
           header: 'Pairing',
           meta: { className: 'w-px' },
-          // On a phone a long name truncates (its title has it whole) so the score stays in view
+          // On a phone a long name truncates (its title has it whole) so its evals won stay in view
           cell: ({ row }) => (
             <span className="flex min-w-0 flex-col gap-1">
               <VariantLabel
@@ -154,35 +164,35 @@ export function Leaderboard({
             </span>
           ),
         }),
-        col.accessor('score', {
-          header: 'Points',
-          meta: { className: 'w-px' },
+        col.accessor(p => p.wins.length, {
+          id: 'wins',
+          header: 'Evals won',
+          meta: { numeric: true, className: 'w-px' },
           sortDescFirst: true,
-          // A pairing that hasn't run every eval is muted: its points are over fewer evals
-          // The row's answer: the number, large, over a bar of the points there are
-          cell: ({ row, getValue }) => (
-            <span className={clsx('flex items-center gap-2', !row.original.complete && 'text-muted')}>
-              <span className="w-10 text-base font-semibold tabular-nums">{formatScore(getValue())}</span>
-              {/* A bar of the points there are, in the model's colour, as on every chart, on lab ProgressBar's track; drawn
-                  here because ProgressBar is a block with its own label and margins, not a cell's inline bar */}
-              <span
-                aria-hidden
-                className={clsx(
-                  'h-2 w-12 overflow-hidden rounded-full bg-border md:w-24 2xl:w-48',
-                  !row.original.complete && 'opacity-50'
-                )}
-              >
-                <span
-                  className={clsx('block h-full rounded-full', row.original.variant.color.swatchClassName)}
-                  style={{ width: `${(100 * getValue()) / (100 * evals.length || 1)}%` }}
-                />
-              </span>
+          // The leaderboard's own order: evals won, then every eval run, then median place
+          sortingFn: (a, b) =>
+            a.original.wins.length - b.original.wins.length ||
+            Number(a.original.complete) - Number(b.original.complete) ||
+            (b.original.medianPlace ?? Infinity) - (a.original.medianPlace ?? Infinity),
+          cell: ({ getValue, row }) => (
+            <span className={clsx('text-base font-semibold tabular-nums', !row.original.complete && 'text-muted')}>
+              {getValue() || '–'}
             </span>
           ),
         }),
+        col.accessor(p => p.medianPlace, {
+          id: 'place',
+          header: 'Median place',
+          meta: { numeric: true, className: 'w-px max-md:hidden' },
+          sortUndefined: 'last',
+          cell: ({ getValue }) => <span className="text-muted tabular-nums">{formatPlace(getValue())}</span>,
+        }),
         ...evals.map(e =>
-          col.accessor(p => p.evals.get(e.id)?.score ?? -1, {
+          col.accessor(p => p.evals.get(e.id), {
             id: `eval-${e.id}`,
+            sortUndefined: 'last',
+            // Better results sort first: on a quest a finish before a miss, then faster; else more
+            sortingFn: (a, b) => compareResults(e, b.original.evals.get(e.id), a.original.evals.get(e.id)),
             // The eval's sprite and name, right-aligned over its numbers
             header: () => (
               <span className="inline-flex items-center gap-1.5">

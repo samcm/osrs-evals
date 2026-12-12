@@ -1,6 +1,6 @@
 /**
  * `/models/$model`: one model across every eval, the cross-eval counterpart of the model's page on
- * one eval. Its result on each eval at each thinking level and harness, how its score and cost move
+ * one eval. Its result on each eval at each thinking level and harness, how its cost moves
  * with thinking level, where it ranks among the models and what each eval cost and took, then its
  * runs. Filtered by thinking level and harness (`level`, `harness`, which a Home row presets) and
  * cut to each harness's best level by the page's `effort`.
@@ -21,7 +21,7 @@ import type { Eval, Run } from '@/data/types';
 import { evalSlug } from '@/lib/evals';
 import { formatCost, formatDay, formatDuration, formatInt, formatTokens } from '@/lib/format';
 import { resultValue } from '@/lib/runResult';
-import { bestLevelKeys, blendedScores, modelRank, runScore, type Pairing } from '@/lib/score';
+import { bestLevelKeys, modelRank, rankPairings, type Pairing } from '@/lib/score';
 import { inScope, useDocumentTitle, useEffort, useScope, useSearchUpdate } from '@/lib/search';
 import {
   compareThinking,
@@ -35,7 +35,7 @@ import {
 } from '@/lib/series';
 import { median } from '@/lib/stats';
 import { runColumns, type Row } from '@/pages/runsTable/columns';
-import { costMeasure, harnessSeries, type ThinkingMeasure } from '@/pages/model/measures';
+import { costMeasure, harnessSeries } from '@/pages/model/measures';
 import { ThinkingChart } from '@/pages/model/ThinkingChart';
 
 const route = getRouteApi('/models/$model');
@@ -188,8 +188,8 @@ export function ModelPage(): JSX.Element {
   const effort = useEffort();
   const { data } = useSuspenseQuery(indexQuery);
 
-  // Every pairing's scores over all runs, as on Home; this model's are the rows
-  const all = useMemo(() => blendedScores(data.evals, data.runs), [data]);
+  // Every pairing's results over all runs, as on Home; this model's are the rows
+  const all = useMemo(() => rankPairings(data.evals, data.runs), [data]);
   const everyRun = useMemo(
     () => data.runs.filter(r => modelSlug(r.model) === modelSlug(slug) && inScope(r, scope)),
     [data, slug, scope]
@@ -198,7 +198,7 @@ export function ModelPage(): JSX.Element {
   const info = modelInfo(model ?? slug);
   useDocumentTitle(info.name);
 
-  // This page's filters, then EthIQ's cut: each harness at its best level by blended score
+  // This page's filters, then EthIQ's cut: each harness at its best level (most evals won)
   const pairings = useMemo(() => {
     const own = all.filter(
       p =>
@@ -215,23 +215,10 @@ export function ModelPage(): JSX.Element {
   const runs = useMemo(() => everyRun.filter(r => keys.has(variantKey(r))), [everyRun, keys]);
   const evals = useMemo(() => data.evals.filter(e => everyRun.some(r => r.eval === e.id)), [data, everyRun]);
 
-  // Score and cost by thinking level, every eval's runs together
+  // Cost by thinking level, every eval's runs together
   const levels = useMemo(() => [...new Set(runs.map(r => r.thinking))].sort(compareThinking), [runs]);
   const series = useMemo(() => harnessSeries(runs), [runs]);
   const byEval = useMemo(() => new Map(data.evals.map(e => [e.id, e])), [data]);
-  const scoreMeasure = useMemo<ThinkingMeasure>(
-    () => ({
-      label: 'Score',
-      value: r => {
-        const e = byEval.get(r.eval);
-        return e ? runScore(e, r) : null;
-      },
-      format: v => formatInt(v),
-      max: 100,
-      empty: 'No run here has a score.',
-    }),
-    [byEval]
-  );
   const evalOf = (r: Run): string => byEval.get(r.eval)?.title ?? r.eval;
 
   const rows = useMemo<Row[]>(() => runs.map(r => ({ ...r, e: byEval.get(r.eval) })), [runs, byEval]);
@@ -337,14 +324,9 @@ export function ModelPage(): JSX.Element {
 
           {/* Thinking levels side by side only when it ran at more than one */}
           {levels.length > 1 && (
-            <div className="grid gap-gutter xl:grid-cols-2">
-              <PageSection title="Score by thinking level">
-                <ThinkingChart runs={runs} measure={scoreMeasure} levels={levels} series={series} evalOf={evalOf} />
-              </PageSection>
-              <PageSection title="Cost by thinking level">
-                <ThinkingChart runs={runs} measure={costMeasure} levels={levels} series={series} evalOf={evalOf} />
-              </PageSection>
-            </div>
+            <PageSection title="Cost by thinking level">
+              <ThinkingChart runs={runs} measure={costMeasure} levels={levels} series={series} evalOf={evalOf} />
+            </PageSection>
           )}
 
           <PageSection title="Runs">

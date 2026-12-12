@@ -1,6 +1,6 @@
 /**
  * What the model pages plot against thinking level: a measure of each run (an eval's result, its
- * ticks to finish, its cost, or a score across evals) and each harness of the runs as a series.
+ * ticks to finish or its cost) and each harness of the runs as a series.
  */
 
 import type { Eval, Run } from '@/data/types';

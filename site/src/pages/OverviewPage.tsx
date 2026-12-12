@@ -11,7 +11,7 @@ import { Empty } from '@/components/bits';
 import { PageToolbar } from '@/components/page';
 import { PairingFilters } from '@/components/PairingFilters';
 import { indexQuery } from '@/data/queries';
-import { bestLevelKeys, blendedScores } from '@/lib/score';
+import { bestLevelKeys, rankPairings } from '@/lib/score';
 import { inScope, useDocumentTitle, useEffort, useScope, useScopeUpdate, useSearchUpdate } from '@/lib/search';
 import { overviewSearch } from './overview/search';
 import { Leaderboard } from './overview/Leaderboard';
@@ -28,8 +28,8 @@ export function OverviewPage(): JSX.Element {
   const setScope = useScopeUpdate();
   const effort = useEffort();
 
-  const all = useMemo(() => blendedScores(data.evals, data.runs), [data]);
-  // EthIQ's cut: every thinking level, or each model in each harness at its best blended score
+  const all = useMemo(() => rankPairings(data.evals, data.runs), [data]);
+  // EthIQ's cut: every thinking level, or each model in each harness at its best level (most evals won)
   const pairings = useMemo(() => {
     const scoped = all.filter(p => inScope(p.variant, scope));
     if (effort === 'all') return scoped;

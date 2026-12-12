@@ -71,17 +71,16 @@ the server's saves score them, every run replays), the counts from the data and 
 (opening it, its goal on hover), a credit line and the README, beside the real world map at its own
 scale with "Every run starts here" on Lumbridge and Dragon Slayer's sprite on Crandor. No other
 description line (the sidebar names the product). A toolbar with the Filters button, then the
-Leaderboard. The points are the hero: each row's points are a large number over a bar of all the
-points there are, in the model's colour, so the order and the gaps read at a glance (no sentence
-restating the top row). Points are absolute (`lib/score.ts`): each eval gives up to 100 on a fixed
-scale read from the run's own result, never from other runs, and a pairing's points are the sum
-over the evals it ran. Sam: a new model must never rebalance everyone, and a relative "score of
-100" was a larp. Rank, pairing, its points, most points first; a pairing that hasn't run every
-eval is muted, with "How it's scored" in the card's action.
-The per-eval results are secondary: a muted number per eval that more than one pairing ran (no
-tint), right-aligned under its eval's name (its sprite too from 2xl), the pairing's own result there
-on hover (finished how many and how fast, or its median amount), each opening that model's runs of
-that eval; then **Spent**, all its runs' cost together, where the table is wide enough. Fifty rows a
+Leaderboard. No score across evals (Sam: coins, levels and items don't add up, and any "out of 100",
+relative or per eval, is a larp; a new model must never rebalance everyone). Each eval is its own
+column in its own units: the pairing's median amount, or on a quest its median time to finish (the
+stage reached when none finished), the best on each eval marked with a trophy (`lib/score.ts`).
+Rank, pairing, evals won, its median place over its evals; pairings rank by evals won, then those
+that ran every eval, then median place. A pairing that hasn't run every eval is muted, with "How
+it's scored" in the card's action. The per-eval results: a muted number per eval that more than one pairing ran (no tint),
+right-aligned under its eval's name (its sprite too from 2xl), sortable to rank on that eval alone,
+the pairing's own result there on hover (finished how many and how fast, or its median amount), each
+opening that model's runs of that eval; then **Spent**, all its runs' cost together, where the table is wide enough. Fifty rows a
 page, so every pairing shows at once, `?page=`; on a phone the eval numbers sit under the pairing's
 name. The leaderboard is the page's full width: no featured eval beside it (Sam: one eval on the
 side is wasted space). Sortable headers are lab's `DataTable` headers, each label lined up with its

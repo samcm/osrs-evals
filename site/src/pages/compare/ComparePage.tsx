@@ -21,7 +21,7 @@ import type { Eval, Price, Run } from '@/data/types';
 import { useLegend } from '@/lib/legend';
 import { inScope, useDocumentTitle, useEffort, useScope, useScopeUpdate, useSearchUpdate } from '@/lib/search';
 import { PairingFilters } from '@/components/PairingFilters';
-import { bestLevelKeys, blendedScores } from '@/lib/score';
+import { bestLevelKeys, rankPairings } from '@/lib/score';
 import { modelInfo, variantKey, vendorOf } from '@/lib/series';
 import { median } from '@/lib/stats';
 import { StripChart, ToolMixChart, type MixGroup, type RankedGroup } from './charts';
@@ -55,11 +55,11 @@ export function ComparePage(): JSX.Element {
   const legend = useLegend();
   const phone = useIsMobile();
 
-  // EthIQ's cut: every thinking level, or each model in each harness at its best blended score
+  // EthIQ's cut: every thinking level, or each model in each harness at its best level (most evals won)
   const scoped = useMemo(() => {
     const runs = data.runs.filter(r => inScope(r, scope));
     if (effort === 'all') return runs;
-    const keep = bestLevelKeys(blendedScores(data.evals, runs).map(p => p.variant));
+    const keep = bestLevelKeys(rankPairings(data.evals, runs).map(p => p.variant));
     return runs.filter(r => keep.has(variantKey(r)));
   }, [data, scope, effort]);
   // The measures some run in scope has; one that none has (cost, for unpriced models) gives way to the first that one has

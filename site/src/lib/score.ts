@@ -1,58 +1,32 @@
 /**
- * The leaderboard's points: a fixed scale per eval, read from what the run did in the game, never
- * from other runs (Sam: a new model must not rebalance everyone). Each eval gives 0 to 100 points;
- * a pairing (a model at a level in a harness) scores its mean over its runs on each eval, and its
- * total is the sum over every eval, so an eval it hasn't run adds nothing.
+ * How the site ranks pairings (a model at a level in a harness): by each eval's own result, in the
+ * eval's own units, with no score across evals. Sam: a new model must never rebalance everyone, and
+ * a made-up "out of 100" (relative, or per eval) is a larp; coins, levels and items don't add up.
  *
- * - Quest points: 100 × points ÷ 145, every quest point in the game.
- * - Total level: 100 × levels gained ÷ 1853, from the 28 a new character starts at to 19 skills at 99.
- * - Collection: 100 × log(1 + items) ÷ log(1 + 1000): each new kind of item is worth less than the last.
- * - Team wealth: 100 × log(1 + coins) ÷ log(1 + 10M): each tenfold is worth the same.
- * - A quest (Dragon Slayer, Hero's Quest): finishing is worth 50, and the other 50 shrink with the
- *   game time it took against the budget; a run that didn't finish gets 50 × its stage ÷ the last stage.
- * Values past a scale's end count as its end.
+ * - On an eval scored by how much (quest points, total level, collection, team wealth), a pairing's
+ *   result is the median of its runs' values; higher is better.
+ * - On an eval with a target (Dragon Slayer, Hero's Quest), a pairing's result is how many of its
+ *   runs finished and their median game time; any finish beats no finish, then faster is better,
+ *   and between pairings that never finished, the furthest median stage.
+ * - The leaderboard's order: evals won (best result there among every pairing that ran it), then
+ *   pairings that ran every eval, then median place over its evals (its place on each, 1 for the
+ *   best). Every comparison is between results in the same units on the same eval.
  */
 
 import type { Eval, Run } from '@/data/types';
 import { resultValue } from './runResult';
-import { mean } from './stats';
+import { median } from './stats';
 import { variantOf, type Variant } from './series';
 
-const clamp = (v: number): number => Math.min(100, Math.max(0, v));
-const logScale = (v: number, top: number): number => (100 * Math.log1p(Math.max(0, v))) / Math.log1p(top);
-
-/** Every quest point a character can earn in this game */
-const QUEST_POINTS = 145;
-/** A new character's total level, and 19 skills at 99 */
-const START_LEVEL = 28;
-const MAX_LEVEL = 19 * 99;
-
-/** One run's points on its eval, 0 to 100, from its own result alone; null when it has none. */
-export function runScore(e: Eval, run: Run): number | null {
-  const value = resultValue(run);
-  if (e.target != null) {
-    if (run.success) return clamp(50 + 50 * (1 - (run.ticks ?? e.budget_ticks) / e.budget_ticks));
-    return value == null ? null : clamp((50 * value) / e.target);
-  }
-  if (value == null) return null;
-  switch (e.base) {
-    case 'quest_points':
-      return clamp((100 * value) / QUEST_POINTS);
-    case 'total_level':
-      return clamp((100 * (value - START_LEVEL)) / (MAX_LEVEL - START_LEVEL));
-    case 'collection':
-      return clamp(logScale(value, 1000));
-    case 'team_wealth':
-      return clamp(logScale(value, 10_000_000));
-    default:
-      return null;
-  }
-}
-
-interface EvalScore {
-  /** The pairing's mean points on the eval, 0 to 100 */
-  score: number;
+/** A pairing's result on one eval, in its own units. */
+export interface EvalResult {
   runs: number;
+  /** Median value over its runs: the amount, or the stage reached */
+  value: number | null;
+  /** Runs that reached the target, on an eval with one */
+  finished: number;
+  /** Median ticks to finish over the runs that finished */
+  ticks: number | null;
 }
 
 export interface Pairing {
@@ -61,39 +35,80 @@ export interface Pairing {
   sample: Run;
   runs: Run[];
   /** By eval id; an eval the pairing didn't run is absent */
-  evals: Map<string, EvalScore>;
-  /** Its total points: the sum of its per-eval points */
-  score: number;
+  evals: Map<string, EvalResult>;
+  /** Evals where its result is the best of every pairing's */
+  wins: string[];
+  /** Its place on each eval it ran, 1 for the best result there (ties share a place) */
+  places: Map<string, number>;
+  /** Its median place over the evals it ran: the order after evals won */
+  medianPlace: number | null;
   /** It ran every eval that has runs */
   complete: boolean;
 }
 
-/** Every pairing's points per eval and in total, from its own runs; most points first. */
-export function blendedScores(evals: Eval[], runs: Run[]): Pairing[] {
+function resultOf(e: Eval, runs: Run[]): EvalResult {
+  const done = runs.filter(r => e.target != null && r.success);
+  return {
+    runs: runs.length,
+    value: median(runs.map(resultValue)),
+    finished: done.length,
+    ticks: median(done.map(r => r.ticks)),
+  };
+}
+
+/** Negative when `a` is the better result on the eval, positive when `b` is, 0 on a tie. */
+export function compareResults(e: Pick<Eval, 'target'>, a: EvalResult | undefined, b: EvalResult | undefined): number {
+  if (!a || !b) return a ? -1 : b ? 1 : 0;
+  if (e.target != null) {
+    const done = Number(b.finished > 0) - Number(a.finished > 0);
+    if (done) return done;
+    if (a.finished > 0) return (a.ticks ?? Infinity) - (b.ticks ?? Infinity);
+  }
+  return (b.value ?? -Infinity) - (a.value ?? -Infinity);
+}
+
+/** Every pairing's result on each eval, and the evals it wins; most wins first. */
+export function rankPairings(evals: Eval[], runs: Run[]): Pairing[] {
   const byPairing = new Map<string, Run[]>();
   for (const r of runs) {
     const key = variantOf(r).key;
     byPairing.set(key, [...(byPairing.get(key) ?? []), r]);
   }
   const played = evals.filter(e => runs.some(r => r.eval === e.id));
-  return [...byPairing.values()]
-    .map(list => {
-      const scores = new Map<string, EvalScore>();
-      for (const e of played) {
-        const own = list.filter(r => r.eval === e.id);
-        const s = mean(own.map(r => runScore(e, r)));
-        if (s != null) scores.set(e.id, { score: s, runs: own.length });
-      }
-      const score = [...scores.values()].reduce((a, s) => a + s.score, 0);
-      const complete = played.every(e => scores.has(e.id));
-      return { variant: variantOf(list[0]), sample: list[0], runs: list, evals: scores, score, complete };
-    })
-    .sort((a, b) => b.score - a.score || a.variant.name.localeCompare(b.variant.name));
+  const pairings: Pairing[] = [...byPairing.values()].map(list => {
+    const results = new Map<string, EvalResult>();
+    for (const e of played) {
+      const own = list.filter(r => r.eval === e.id);
+      if (own.length) results.set(e.id, resultOf(e, own));
+    }
+    return {
+      variant: variantOf(list[0]),
+      sample: list[0],
+      runs: list,
+      evals: results,
+      wins: [],
+      places: new Map(),
+      medianPlace: null,
+      complete: played.every(e => results.has(e.id)),
+    };
+  });
+  for (const e of played) {
+    const ran = pairings.filter(p => p.evals.has(e.id));
+    for (const p of ran) {
+      const place = 1 + ran.filter(q => compareResults(e, q.evals.get(e.id), p.evals.get(e.id)) < 0).length;
+      p.places.set(e.id, place);
+      if (place === 1 && ran.length > 1) p.wins.push(e.id);
+    }
+  }
+  for (const p of pairings) p.medianPlace = median([...p.places.values()]);
+  return pairings.sort(
+    (a, b) =>
+      b.wins.length - a.wins.length ||
+      Number(b.complete) - Number(a.complete) ||
+      (a.medianPlace ?? Infinity) - (b.medianPlace ?? Infinity) ||
+      a.variant.name.localeCompare(b.variant.name)
+  );
 }
-
-/** Points as the site shows them, whole. */
-export const formatScore = (score: number | null | undefined): string =>
-  score == null ? '–' : String(Math.round(score));
 
 /**
  * EthIQ's "best level" cut: of each model in each harness, only the thinking level that did best.
@@ -112,21 +127,23 @@ export function bestLevelKeys(ranked: Pick<Variant, 'key' | 'model' | 'agent'>[]
 }
 
 /**
- * Where a model places among the models on an eval: its best shown pairing's points there against
- * each other model's best pairing.
+ * Where a model places among the models on an eval: its best shown pairing's result there against
+ * each other model's best pairing's.
  */
 export function modelRank(
   all: Pairing[],
   shown: Pairing[],
-  e: Pick<Eval, 'id'>,
+  e: Pick<Eval, 'id' | 'target'>,
   model: string
 ): { rank: number; of: number } | null {
-  const best = new Map<string, number>();
+  const best = new Map<string, EvalResult>();
   for (const p of [...all.filter(q => q.variant.model !== model), ...shown]) {
-    const s = p.evals.get(e.id)?.score;
-    if (s != null) best.set(p.variant.model, Math.max(best.get(p.variant.model) ?? -1, s));
+    const r = p.evals.get(e.id);
+    if (!r) continue;
+    const had = best.get(p.variant.model);
+    if (!had || compareResults(e, r, had) < 0) best.set(p.variant.model, r);
   }
   const own = best.get(model);
-  if (own == null) return null;
-  return { rank: 1 + [...best.values()].filter(s => s > own).length, of: best.size };
+  if (!own) return null;
+  return { rank: 1 + [...best.values()].filter(r => compareResults(e, r, own) < 0).length, of: best.size };
 }

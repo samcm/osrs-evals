@@ -22,7 +22,7 @@ import { resultValue } from '@/lib/runResult';
 import { inScope, useDocumentTitle, useScope, useSearchUpdate } from '@/lib/search';
 import { compareThinking, modelFacts, modelInfo, modelSlug } from '@/lib/series';
 import { median } from '@/lib/stats';
-import { blendedScores, modelRank } from '@/lib/score';
+import { modelRank, rankPairings } from '@/lib/score';
 import { Centerpiece } from '@/pages/eval/Centerpiece';
 import { buildCurves, rankVariants, totalBudgetTicks, X_OPTIONS, xRange } from '@/pages/eval/model';
 import { ProgressChart } from '@/pages/eval/Progress';
@@ -102,7 +102,7 @@ export function EvalModelPage(): JSX.Element {
   const range = useMemo(() => (e ? xRange(e, curves, search.x) : null), [e, curves, search.x]);
   const levels = useMemo(() => [...new Set(runs.map(r => r.thinking))].sort(compareThinking), [runs]);
   const series = useMemo(() => harnessSeries(runs), [runs]);
-  const pairingsAll = useMemo(() => blendedScores(data.evals, data.runs), [data]);
+  const pairingsAll = useMemo(() => rankPairings(data.evals, data.runs), [data]);
 
   if (!e || all.length === 0) {
     return (
@@ -112,7 +112,7 @@ export function EvalModelPage(): JSX.Element {
     );
   }
   const target = e.target != null;
-  const rank = modelRank(pairingsAll, blendedScores(data.evals, runs), e, all[0].model);
+  const rank = modelRank(pairingsAll, rankPairings(data.evals, runs), e, all[0].model);
 
   return (
     <div className={SECTIONS}>

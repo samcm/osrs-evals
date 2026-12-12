@@ -1,15 +1,10 @@
-/** Aggregates: medians, means and sums, a Pareto frontier, and 1-2-5 steps for log axes. */
+/** Aggregates: medians and sums, a Pareto frontier, and 1-2-5 steps for log axes. */
 
 export function median(values: (number | null | undefined)[]): number | null {
   const v = values.filter((x): x is number => x != null && !Number.isNaN(x)).sort((a, b) => a - b);
   if (v.length === 0) return null;
   const mid = Math.floor(v.length / 2);
   return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
-}
-
-export function mean(values: (number | null | undefined)[]): number | null {
-  const v = values.filter((x): x is number => x != null && !Number.isNaN(x));
-  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
 
 export function sum(values: (number | null | undefined)[]): number {
