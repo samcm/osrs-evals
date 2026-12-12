@@ -1,8 +1,8 @@
-# Builds the site image (viewer/Dockerfile: the site, rs-world and serve.ts, with the run data in it)
-# on every push to main and pushes it to GHCR as :main and :sha-<short>. Where it runs pulls :main.
-#
-# The run data comes from the logs, which are not in git: site/publish-data.sh uploads it as the
-# `site-data` release's site-data.tgz and starts this workflow, so new runs reach the site too.
+# Builds the site image (viewer/Dockerfile: the site, rs-world and serve.ts, with no run data) and
+# the tools image site/publish-package.sh renders runs with, on every push to main, and pushes them
+# to GHCR as :main and :sha-<short>. Where the site runs pulls :main; it gets new runs by syncing
+# them from the releases (viewer/sync.ts), not from a new image. Started on another branch, it
+# pushes :<branch> instead of :main.
 name: viewer
 
 on:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: viewer
+  group: viewer-${{ github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -20,6 +20,7 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/osrs-evals-viewer
+  TOOLS: ghcr.io/${{ github.repository_owner }}/osrs-evals-tools
 
 jobs:
   build:
@@ -27,17 +28,6 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-
-      - name: Run data
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download site-data -p 'site-data.tgz*' -R "$GITHUB_REPOSITORY"
-          rm -rf site/public/data && mkdir -p site/public
-          # Published in parts (a release asset must be under 2 GiB); an older release has one file
-          cat $(ls site-data.tgz.part-* 2>/dev/null || echo site-data.tgz) | tar -xzf - -C site/public
-          rm -f site-data.tgz site-data.tgz.part-*
-          du -sh site/public/data
 
       # rs-world is built against the game cache, which is in rs-sdk's server image, so build that
       # first (local only). The eval layer on top (omp) isn't needed here.
@@ -52,11 +42,15 @@ jobs:
 
       - name: Build and push
         run: |
+          set -euo pipefail
           short=$(git rev-parse --short HEAD)
-          docker build -f viewer/Dockerfile --build-arg WORLD_IMAGE=rs-sdk:71d949d -t "$IMAGE:main" -t "$IMAGE:sha-$short" .
-          docker run --rm -d --name viewer -p 7576:7576 "$IMAGE:main"
-          for i in $(seq 1 30); do curl -sf localhost:7576/data/index.json -o /dev/null && break; sleep 1; done
-          curl -sf localhost:7576/ -o /dev/null && curl -sf localhost:7576/world/ -o /dev/null && curl -sf localhost:7576/data/index.json -o /dev/null
+          tag=$([ "$GITHUB_REF_NAME" = main ] && echo main || echo "$GITHUB_REF_NAME" | tr -c 'a-zA-Z0-9_.\n-' '-')
+          build() { docker build -f viewer/Dockerfile --build-arg WORLD_IMAGE=rs-sdk:71d949d "$@" .; }
+          build --target tools -t "$TOOLS:$tag" -t "$TOOLS:sha-$short"
+          build -t "$IMAGE:$tag" -t "$IMAGE:sha-$short"
+          docker run --rm -d --name viewer -p 7576:7576 -e SYNC_REPO= "$IMAGE:$tag"
+          for i in $(seq 1 30); do curl -sf localhost:7576/ -o /dev/null && break; sleep 1; done
+          curl -sf localhost:7576/ -o /dev/null && curl -sf localhost:7576/world/ -o /dev/null
+          docker exec viewer python3 /viewer/export/export.py --out /data >/dev/null
           docker rm -f viewer
-          docker push "$IMAGE:main"
-          docker push "$IMAGE:sha-$short"
+          for t in "$TOOLS:$tag" "$TOOLS:sha-$short" "$IMAGE:$tag" "$IMAGE:sha-$short"; do docker push "$t"; done

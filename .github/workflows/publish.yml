@@ -1,82 +1,118 @@
-# Publishes the site from the run logs, on GitHub's runners: no machine of ours has to stay up.
+# Publishes finished games to the site, each run package once, on GitHub's runners.
 #
-# The run logs live in the `run-logs` release, one asset per package: a tarball of logs/<dir>/...
-# (.tar or .tgz), split as <name>.part-NN when over 2 GiB, with <name>.sha256 beside it. A machine
-# that finishes a game uploads its package there and starts this workflow:
-#   gh release upload run-logs <package>.tgz <package>.tgz.sha256 -R samcm/osrs-evals
-#   gh workflow run publish.yml -R samcm/osrs-evals
-# It unpacks every package, then runs site/publish.sh: export, character renders, end screenshots
-# and the `site-data` release, which starts viewer.yml to build and deploy the site image.
+# After a game, the machine that played it uploads its package to the `run-logs` release (a tarball
+# of logs/<dir>/..., <name>.part-NN when over 2 GiB, with <name>.sha256 beside it) and starts this:
+#   gh release upload run-logs <package>.tgz <package>.tgz.sha256 --clobber -R samcm/osrs-evals
+#   gh workflow run publish.yml -R samcm/osrs-evals -f package=<package>.tgz
+# One job per package whose bundle is missing or older than the package (site/bundles.py stale; with
+# no package given, every such package) runs site/publish-package.sh: it exports that package's logs
+# and renders its runs' characters and end screenshots into one bundle in the `site-runs` release.
+# Then manifest.json is rewritten, and the site's server installs the new bundle and rebuilds its
+# index within a minute (viewer/sync.ts): a game is live a few minutes after its upload. Packages
+# publish side by side; nothing is redone for packages already published.
+#
+# Run summaries need nothing from here: the server installs the `summaries` release's told.tgz
+# (site/summarize.py) whenever it changes.
+#
+# After site/export.py changes, republish every package (characters and screenshots are kept):
+#   gh workflow run publish.yml -R samcm/osrs-evals -f rebuild=true
+# New games publish alongside a rebuild; each package's bundle stays served until its new one is up.
 name: publish
 
 on:
   workflow_dispatch:
     inputs:
-      allow_fewer_runs:
-        description: Publish even if the export has fewer runs than the live site (after removing runs on purpose)
+      package:
+        description: The run-logs package to publish (default every package not yet published)
+        type: string
+        default: ''
+      rebuild:
+        description: Publish again even if already published (after site/export.py changes)
         type: boolean
         default: false
 
-concurrency:
-  group: publish
-  cancel-in-progress: false
-
 permissions:
-  contents: write
-  actions: write
+  contents: read
+  packages: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  PACKAGE: ${{ inputs.package }}
+  TOOLS_IMAGE: ghcr.io/${{ github.repository_owner }}/osrs-evals-tools:${{ github.ref_name == 'main' && 'main' || github.ref_name }}
 
 jobs:
-  publish:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
     steps:
-      - name: Disk
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
-
       - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.rebuild }}" = true ]; then
+            packages=$(python3 -c 'import json, sys; sys.path.insert(0, "site"); import bundles; only = sys.argv[1:]; print(json.dumps([p for p in bundles.packages() if not only or p in only]))' $PACKAGE)
+          else
+            packages=$(python3 site/bundles.py stale $PACKAGE)
+          fi
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "to publish: $packages"
 
+  package:
+    needs: plan
+    if: needs.plan.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      # A rebuild leaves runners for new games
+      max-parallel: ${{ inputs.rebuild && 8 || 32 }}
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
+    concurrency:
+      group: package-${{ matrix.package }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: site/package.json
+          cache: pip
+          cache-dependency-path: site/requirements.txt
       - uses: oven-sh/setup-bun@v2
-
-      # The runner image has Chrome; agent-browser drives it instead of downloading its own
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The runner image has Chrome; agent-browser drives it
       - name: Tools
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q imagemagick ffmpeg >/dev/null
+          pip install -q -r site/requirements.txt & pip=$!
+          docker pull -q "$TOOLS_IMAGE" >/dev/null & pull=$!
+          (sudo apt-get update -q && sudo apt-get install -y -q imagemagick ffmpeg) >/dev/null & apt=$!
           npm install -g agent-browser@0.38.1 >/dev/null
+          wait $pip; wait $pull; wait $apt
           echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
-
-      - name: Run logs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          dl=$(mktemp -d)
-          names=$(gh release view run-logs --json assets -q '.assets[].name' | grep -v '\.sha256$' | sed -E 's/\.part-[0-9]+$//' | sort -u)
-          for name in $names; do
-            gh release download run-logs -D "$dl" -p "$name" -p "$name.part-*" -p "$name.sha256"
-            if ls "$dl/$name".part-* >/dev/null 2>&1; then cat $(ls "$dl/$name".part-* | sort) > "$dl/$name" && rm "$dl/$name".part-*; fi
-            if [ -f "$dl/$name.sha256" ]; then (cd "$dl" && sha256sum -c --quiet "$name.sha256"); fi
-            tar -xf "$dl/$name"
-            rm -f "$dl/$name" "$dl/$name.sha256"
-          done
-          du -sh logs/* | sort -h | tail -20
-          df -h /
-
       - name: Publish
         env:
-          GH_TOKEN: ${{ github.token }}
-          ALLOW_FEWER_RUNS: ${{ inputs.allow_fewer_runs && '1' || '' }}
-        run: |
-          git config user.name github-actions
-          git config user.email github-actions@users.noreply.github.com
-          bash site/publish.sh
+          FORCE: ${{ inputs.rebuild && '1' || '' }}
+          MATRIX_PACKAGE: ${{ matrix.package }}
+        run: bash site/publish-package.sh "$MATRIX_PACKAGE"
+
+  manifest:
+    needs: package
+    if: always() && needs.package.result != 'skipped'
+    runs-on: ubuntu-latest
+    # One at a time, and the last one lists every bundle uploaded before it started
+    concurrency:
+      group: manifest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 site/bundles.py manifest

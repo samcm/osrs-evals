@@ -1,12 +1,13 @@
 # The eval site: the site (site/), Max's rs-world (BSD-2) built against the map cache from the world
 # image so it renders exactly what the engine runs, and serve.ts, which serves both and the runs'
-# world feeds. The data from site/export.py (site/public/data) is built in at /data; mount another
-# copy over it to serve newer data without a rebuild. Inspect's log dir goes at /runs (for samples
-# running now). .github/workflows/viewer.yml builds this on every push to main.
+# world feeds. No run data is built in: serve.ts serves DATA (/data, a volume), and with SYNC_REPO
+# set it keeps it in step with the published runs (viewer/sync.ts), so new runs need no new image.
+# Inspect's log dir goes at /runs (for samples running now). .github/workflows/viewer.yml builds this
+# on every push to main, and the `tools` target, which site/publish-package.sh renders runs with.
 #
 #   docker build -f viewer/Dockerfile -t rs-evals-viewer:71d949d .
-#   docker run -p 7576:7576 rs-evals-viewer:71d949d
-#   docker run --network host -v $PWD/site/public/data:/data:ro -v $PWD/logs:/runs:ro rs-evals-viewer:71d949d
+#   docker run -p 7576:7576 -v osrs-evals-data:/data rs-evals-viewer:71d949d
+#   docker run --network host -e SYNC_REPO= -v $PWD/site/public/data:/data:ro -v $PWD/logs:/runs:ro rs-evals-viewer:71d949d
 ARG WORLD_IMAGE=rs-evals-world:71d949d
 FROM ${WORLD_IMAGE} AS world
 
@@ -28,12 +29,24 @@ RUN pnpm install --frozen-lockfile
 COPY site/ ./
 RUN rm -rf public/data && pnpm build
 
-FROM oven/bun:1-debian
+# What site/publish-package.sh needs of rs-sdk (the webclient and the packed cache, for characters;
+# the animation names, for the export) and rs-world (for screenshots)
+FROM oven/bun:1-debian AS tools
+COPY --from=world /opt/server/webclient /opt/server/webclient
+COPY --from=world /opt/server/engine/data/pack /opt/server/engine/data/pack
+COPY --from=world /opt/server/content/pack/seq.pack /opt/server/content/pack/seq.pack
+COPY --from=rs-world /rs-world/build /rs-world
+
+# Python runs site/export.py's aggregation (standard library only) when new runs arrive
+FROM python:3.12-slim-bookworm
+COPY --from=oven/bun:1-debian /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=rs-world /rs-world/build /viewer/world
 COPY --from=site /site/dist /viewer/site
-COPY viewer/serve.ts /viewer/serve.ts
-COPY site/public/data /data
+COPY viewer/serve.ts viewer/sync.ts /viewer/
+COPY site/export.py /viewer/export/export.py
+COPY site/game/items.json site/game/quests.json /viewer/export/game/
 WORKDIR /viewer
-ENV SITE=/viewer/site DATA=/data WORLD=/viewer/world RUNS=/runs PORT=7576
+ENV SITE=/viewer/site DATA=/data WORLD=/viewer/world RUNS=/runs PORT=7576 SYNC_REPO=samcm/osrs-evals EXPORT=/viewer/export/export.py
+VOLUME /data
 EXPOSE 7576
 CMD ["bun", "serve.ts"]

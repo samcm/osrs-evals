@@ -1,15 +1,15 @@
 // Screenshots of each run in the game, from its recording, as rs-world draws it: the moment the
 // run finished the eval, or its last tick. Needs the server (viewer/serve.ts) and agent-browser.
 //
-//   bun site/capture.ts [http://localhost:7576] [--all]
+//   bun site/capture.ts [http://localhost:7576] [--all]          DATA=site/public/data
 //
-// Writes site/public/data/runs/<id>.jpg and lists each in the data (index.json and runs/<id>.json
+// Writes <DATA>/runs/<id>.jpg and lists each in the data (index.json and runs/<id>.json
 // `screenshot`), so the site shows them without another export.
 import { existsSync } from 'fs';
 
 const base = process.argv.find((a) => a.startsWith('http')) ?? 'http://localhost:7576';
 const redo = process.argv.includes('--all');
-const DATA = `${import.meta.dir}/public/data`;
+const DATA = process.env.DATA ?? `${import.meta.dir}/public/data`;
 const index = await Bun.file(`${DATA}/index.json`).json();
 // rs-world draws these runs' last tick mostly black with torn terrain on every try: no screenshot
 // is better than that one

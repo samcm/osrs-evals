@@ -1,6 +1,10 @@
 """Turn Inspect logs into the site's data: one index of every run, one file per run, one per eval.
 
     python site/export.py <log dir> [<log dir> ...] --out site/public/data
+    python site/export.py --out <data>      # only index.json and evals/, from the rows already there
+
+Each log is exported once into its runs' files and its row (rows/<log>.json); index.json and the
+eval files are then aggregated from every row in the data, so they can be rebuilt without the logs.
 
 Cost is tokens at list price, from models.dev (--prices takes another copy of its api.json, a URL
 or a file), whatever account actually paid. Who made each model, what it is, who served it and their
@@ -30,9 +34,6 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-import fsspec
-from inspect_ai.log._condense import resolve_sample_attachments
-from inspect_ai.log import list_eval_logs, read_eval_log
 
 SITE = Path(__file__).resolve().parent
 QUESTS = SITE / "game" / "quests.json"  # written by site/game/quests.py from rs-sdk's content
@@ -242,6 +243,8 @@ def vendor_of(model: str) -> str | None:
 
 def load_catalog(source: str) -> dict:
     """models.dev's api.json: every provider, its models, their prices and facts."""
+    import fsspec
+
     with fsspec.open(source, "r") as f:
         return json.load(f)
 
@@ -427,6 +430,8 @@ def usage_cost(model: str, u, prices: dict) -> dict | None:
 
 
 def run_dir_files(run_dir: str) -> dict[str, bytes]:
+    import fsspec
+
     fs, path = fsspec.core.url_to_fs(run_dir)
     out = {}
     for name in ["sample.json", "world.jsonl.gz", "world.log", "states.jsonl.gz", "program.log"]:
@@ -1395,6 +1400,8 @@ def resolved(sample):
     """A sample with its attachments resolved, but not its model calls' inputs: each call's input is
     the whole conversation so far, which nothing here reads, and expanding it for a run of thousands
     of calls (Hero's Quest) took gigabytes."""
+    from inspect_ai.log._condense import resolve_sample_attachments
+
     if sample.events_data:
         sample = sample.model_copy(update={"events_data": {**sample.events_data, "messages": []}})
     return resolve_sample_attachments(sample, "core")
@@ -1413,42 +1420,36 @@ def add_told(out: Path, runs: list[dict], evals: dict) -> None:
         compare = out / "evals" / f"{eval_id}.compare.json"
         e["note"] = json.loads(compare.read_text()).get("note") if compare.exists() else None
 
-def export(log_dirs: list[str], price_source: str, out: Path):
-    """Writes index.json, runs/<id>.json, evals/<id>.json and each run's recording; leaves
-    screenshots and character renders (runs/<id>.*, made by other scripts) in place."""
+def write_json(path: Path, data) -> None:
+    """Written beside the file and moved over it, so the site never reads half a file."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, separators=(",", ":")))
+    os.replace(tmp, path)
+
+
+def export_logs(log_dirs: list[str], price_source: str, out: Path) -> None:
+    """Exports each log once: its runs' files (runs/<id>.json and the recording) and its row,
+    rows/<log>.json, with everything the index and the eval files need of it (its runs as index.json
+    lists them, its evals, each run on the eval's tick grid, the items its runs held, and its models'
+    prices, facts and logos). A row is kept while its log and this script are unchanged. A held log
+    (failed, stopped, scripted, thinking off) has a row with no runs."""
+    from inspect_ai.log import list_eval_logs, read_eval_log
+
     (out / "runs").mkdir(parents=True, exist_ok=True)
-    (out / "evals").mkdir(parents=True, exist_ok=True)
+    (out / "rows").mkdir(parents=True, exist_ok=True)
     quests = json.loads(QUESTS.read_text()) if QUESTS.exists() else []
     items = json.loads(ITEMS.read_text()) if ITEMS.exists() else {}
-    runs, evals, grids, seen_items = [], {}, {}, set()
-    infos = [info for log_dir in log_dirs for info in list_eval_logs(log_dir)]
-    headers = [read_eval_log(info.name, header_only=True) for info in infos]
-    catalog = load_catalog(price_source)
-    models = {canonical_model(h.eval.model) for h in headers}
-    prices = load_prices(catalog, models)
-    facts = model_facts(catalog, models)
-    # A log's exported runs are cached beside the data, keyed by the log's size and mtime and by this
-    # script, so a publish reads only the logs that are new or changed
-    cache_dir = out / ".cache"
-    cache_dir.mkdir(exist_ok=True)
     code = hashlib.sha256(Path(__file__).read_bytes() + QUESTS.read_bytes() + ITEMS.read_bytes() if QUESTS.exists() and ITEMS.exists() else Path(__file__).read_bytes()).hexdigest()[:16]
-    used_cache = set()
-    log = None
-    for info in infos:
-        key = hashlib.sha256(f"{code}|{info.name}|{info.size}|{info.mtime}|{price_source}".encode()).hexdigest()[:32]
-        cached = cache_dir / f"{key}.json"
-        used_cache.add(cached.name)
-        if cached.exists():
-            c = json.loads(cached.read_text())
-            if all((out / "runs" / f"{r['id']}.json").exists() for r in c["runs"]):
-                for r, evl, grid, seen in zip(c["runs"], c["evals"], c["grids"], c["seen"]):
-                    r["screenshot"] = f"runs/{r['id']}.jpg" if (out / "runs" / f"{r['id']}.jpg").exists() else None
-                    seen_items.update(seen)
-                    runs.append(r)
-                    evals.setdefault(r["eval"], evl)
-                    grids.setdefault(r["eval"], {})[r["id"]] = grid
+    catalog = None
+    for info in [info for log_dir in log_dirs for info in list_eval_logs(log_dir)]:
+        name = Path(info.name).name
+        path = out / "rows" / f"{name.removesuffix('.eval')}.json"
+        key = hashlib.sha256(f"{code}|{name}|{info.size}|{info.mtime}|{price_source}".encode()).hexdigest()[:32]
+        if path.exists():
+            row = json.loads(path.read_text())
+            if row.get("key") == key and all((out / "runs" / f"{r['id']}.json").exists() for r in row["runs"]):
                 continue
-        entry = {"runs": [], "evals": [], "grids": [], "seen": []}
+        row = {"key": key, "log": name, "runs": [], "evals": [], "grids": [], "seen": [], "prices": {}, "models": {}, "providers": {}}
         # One log in memory at a time: a long run's log alone takes a gigabyte or more
         log = None
         gc.collect()
@@ -1460,67 +1461,91 @@ def export(log_dirs: list[str], price_source: str, out: Path):
         if log.status not in ("success", "started") or not log.samples or solver == "command" or thinking == "off":
             # A failed or stopped log is held; scripted programs play without a model; Sam: never a
             # run with thinking off (their logs are kept, not published)
-            log.status == "success" and cached.write_text(json.dumps(entry))
+            if log.status == "success":
+                write_json(path, row)
+            else:
+                path.unlink(missing_ok=True)
             continue
         if thinking is None:
             print(f"skipped {info.name}: its solver pinned no thinking level")
+            path.unlink(missing_ok=True)
             continue
-        for s in log.samples:
-            if s.error or not s.scores:
-                continue
-            s = resolved(s)
-            run, evl, detail, grid = export_sample(log, info, s, prices, quests, items, out, solver, solver_params, thinking)
+        catalog = catalog or load_catalog(price_source)
+        samples = [s for s in log.samples if not s.error and s.scores]
+        models = {canonical_model(log.eval.model)} | {canonical_model(e.model) for s in samples for e in s.events if e.event == "model" and e.model}
+        prices = load_prices(catalog, models)
+        for s in samples:
+            run, evl, detail, grid = export_sample(log, info, resolved(s), prices, quests, items, out, solver, solver_params, thinking)
             seen = sorted({str(i) for changes in (detail["held"] or {}).values() for c in changes for k in HELD_TABLES for i in c.get(k, {})})
-            seen_items.update(seen)
-            runs.append(run)
-            evals.setdefault(run["eval"], evl)
-            grids.setdefault(run["eval"], {})[run["id"]] = grid
             for k, v in (("runs", run), ("evals", evl), ("grids", grid), ("seen", seen)):
-                entry[k].append(v)
-        # A log still playing changes as games finish; only a finished one is cached
-        if log.status == "success":
-            cached.write_text(json.dumps(entry))
-    for f in cache_dir.iterdir():
-        if f.name not in used_cache:
-            f.unlink()
+                row[k].append(v)
+        facts = model_facts(catalog, {r["model"] for r in row["runs"]})
+        # A run's vendor is its model's maker, also for a model a router served
+        for r in row["runs"]:
+            r["vendor"] = (facts.get(r["model"]) or {}).get("maker") or r["vendor"]
+        row["prices"] = {m: {k: v for k, v in p.items() if k != "tiers"} for m, p in prices.items()}
+        row["models"] = facts
+        row["providers"] = fetch_logos(catalog, {r["vendor"] for r in row["runs"] if r["vendor"]} | {f["provider"] for f in facts.values()}, out)
+        # A log still playing changes as games finish: it is read again next time
+        if log.status != "success":
+            row["key"] = None
+        write_json(path, row)
+
+
+def aggregate(out: Path) -> None:
+    """Writes index.json and evals/<id>.json from the rows (rows/*.json) and site/summarize.py's
+    files beside them, in seconds. Standard library only, so it runs where the data is served."""
+    items = json.loads(ITEMS.read_text()) if ITEMS.exists() else {}
+    (out / "evals").mkdir(parents=True, exist_ok=True)
+    runs, evals, grids, seen_items, prices, facts, providers = [], {}, {}, set(), {}, {}, {}
+    for path in sorted((out / "rows").glob("*.json")):
+        row = json.loads(path.read_text())
+        prices.update(row["prices"])
+        facts.update(row["models"])
+        providers.update(row["providers"])
+        for r, evl, grid, seen in zip(row["runs"], row["evals"], row["grids"], row["seen"]):
+            if r["eval"] in grids and r["id"] in grids[r["eval"]]:
+                continue
+            r["screenshot"] = f"runs/{r['id']}.jpg" if (out / "runs" / f"{r['id']}.jpg").exists() else None
+            seen_items.update(seen)
+            runs.append(r)
+            evals.setdefault(r["eval"], evl)
+            grids.setdefault(r["eval"], {})[r["id"]] = grid
     runs.sort(key=lambda r: (r["eval"], r["model"], r["agent"], r["started"], r["epoch"]))
-    keep = {r["id"] for r in runs}
-    for f in (out / "runs").iterdir():  # this script's files of runs no longer in these logs
-        if f.name.endswith((".json", ".world.jsonl.gz")) and f.name.split(".")[0] not in keep:
-            f.unlink()
     add_told(out, runs, evals)
     for eval_id, by_run in grids.items():
         e = evals[eval_id]
-        (out / "evals" / f"{eval_id}.json").write_text(json.dumps({
+        write_json(out / "evals" / f"{eval_id}.json", {
             "eval": eval_id,
             "ticks": grid_of(e["budget_ticks"], e["attempts"]),
             "path_every": EVAL_PATH_EVERY,
             "runs": by_run,
-        }, separators=(",", ":")))
+        })
     for f in (out / "evals").iterdir():
         if f.suffix == ".json" and f.name.split(".")[0] not in evals:  # and summarize.py's <id>.compare.json
             f.unlink()
-    # A run's vendor is its model's maker, also for a model a router served
     for r in runs:
         r["vendor"] = (facts.get(r["model"]) or {}).get("maker") or r["vendor"]
     facts = {m: f for m, f in facts.items() if any(r["model"] == m for r in runs)}
-    providers = fetch_logos(catalog, {r["vendor"] for r in runs if r["vendor"]} | {f["provider"] for f in facts.values()}, out)
-    (out / "index.json").write_text(json.dumps({
+    shown = {r["vendor"] for r in runs if r["vendor"]} | {f["provider"] for f in facts.values()}
+    write_json(out / "index.json", {
         "evals": sorted(evals.values(), key=lambda e: e["id"]),
         "runs": runs,
-        "prices": {m: {k: v for k, v in p.items() if k != "tiers"} for m, p in prices.items()},
+        "prices": prices,
         "models": facts,
-        "providers": providers,
+        "providers": {k: v for k, v in sorted(providers.items()) if k in shown},
         # The items the runs held: name, store value, the item a note stands for, stack sprites
         "items": {i: items[i] for i in sorted(seen_items | {str(i) for g in grids.values() for r in g.values() for i in r["end"].get("items", {})}, key=int) if i in items},
-    }))
+    })
     print(f"{len(runs)} runs, {len(evals)} evals:", dict(Counter((r['eval'], r['model'], r['agent_name'], r['thinking']) for r in runs)))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("log_dirs", nargs="+")
+    ap.add_argument("log_dirs", nargs="*", help="log dirs to export; none: only rebuild the index and eval files from the rows")
     ap.add_argument("--prices", default="https://models.dev/api.json", help="models.dev's api.json: prices and who made each model")
     ap.add_argument("--out", default="site/public/data")
     a = ap.parse_args()
-    export(a.log_dirs, a.prices, Path(a.out))
+    if a.log_dirs:
+        export_logs(a.log_dirs, a.prices, Path(a.out))
+    aggregate(Path(a.out))
