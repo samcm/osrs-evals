@@ -224,14 +224,13 @@ export function ModelPage(): JSX.Element {
       label: 'Score',
       value: r => {
         const e = byEval.get(r.eval);
-        const s = e ? runScore(e, r, data.runs) : null;
-        return s == null ? null : s * 100;
+        return e ? runScore(e, r) : null;
       },
       format: v => formatInt(v),
       max: 100,
       empty: 'No run here has a score.',
     }),
-    [byEval, data.runs]
+    [byEval]
   );
   const evalOf = (r: Run): string => byEval.get(r.eval)?.title ?? r.eval;
 

@@ -1,20 +1,16 @@
 /**
- * The blended score: one number per pairing (a model in a harness) across every eval, on 0 to 100.
+ * The leaderboard's points: a fixed scale per eval, read from what the run did in the game, never
+ * from other runs (Sam: a new model must not rebalance everyone). Each eval gives 0 to 100 points;
+ * a pairing (a model at a level in a harness) scores its mean over its runs on each eval, and its
+ * total is the sum over every eval, so an eval it hasn't run adds nothing.
  *
- * 1. Each run scores 0 to 1 on its eval, head to head: the share of the other pairings' runs of
- *    that eval it beat (a tie is half). On an eval with a target any finish beats any miss, a
- *    faster finish beats a slower one, and between misses the one that got further wins; on an eval
- *    scored by how much, the higher result wins. Nothing is measured against a best run, so one
- *    outlier doesn't squash everyone else (Sam asked whether scoring against the best run was flawed).
- * 2. A pairing's score on an eval is the mean over its runs there.
- * 3. Its blended score is the mean over all evals, plus how far above or below each eval's mean it
- *    scored on the evals it ran, averaged with one more eval at exactly the mean. An eval it didn't
- *    run counts for nothing either way, running only easy evals doesn't lift it, an eval only one
- *    pairing ran leaves it at the average, and a pairing that ran few evals sits nearer the middle
- *    until it has run more (one eval moves it half as far as its lead there).
- *
- * Every number is computed over all runs, whatever the scope, so narrowing the page never changes a
- * pairing's score; the scope only chooses which pairings are shown.
+ * - Quest points: 100 × points ÷ 145, every quest point in the game.
+ * - Total level: 100 × levels gained ÷ 1853, from the 28 a new character starts at to 19 skills at 99.
+ * - Collection: 100 × log(1 + items) ÷ log(1 + 1000): each new kind of item is worth less than the last.
+ * - Team wealth: 100 × log(1 + coins) ÷ log(1 + 10M): each tenfold is worth the same.
+ * - A quest (Dragon Slayer, Hero's Quest): finishing is worth 50, and the other 50 shrink with the
+ *   game time it took against the budget; a run that didn't finish gets 50 × its stage ÷ the last stage.
+ * Values past a scale's end count as its end.
  */
 
 import type { Eval, Run } from '@/data/types';
@@ -22,39 +18,39 @@ import { resultValue } from './runResult';
 import { mean } from './stats';
 import { variantOf, type Variant } from './series';
 
-const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+const clamp = (v: number): number => Math.min(100, Math.max(0, v));
+const logScale = (v: number, top: number): number => (100 * Math.log1p(Math.max(0, v))) / Math.log1p(top);
 
-/** Better first on an eval: a finish before a miss, a faster finish, else the higher result. */
-function rank(e: Eval, run: Run): [number, number] | null {
+/** Every quest point a character can earn in this game */
+const QUEST_POINTS = 145;
+/** A new character's total level, and 19 skills at 99 */
+const START_LEVEL = 28;
+const MAX_LEVEL = 19 * 99;
+
+/** One run's points on its eval, 0 to 100, from its own result alone; null when it has none. */
+export function runScore(e: Eval, run: Run): number | null {
   const value = resultValue(run);
-  if (e.target != null && run.success) return [0, run.ticks ?? e.budget_ticks];
-  if (value == null) return null;
-  return [1, -value];
-}
-
-/**
- * One run's score on its eval, 0 to 1, head to head: the share of the other pairings' runs of the
- * eval (`field`, every run of it) that it beat, a tie counting half; null when it has no result.
- */
-export function runScore(e: Eval, run: Run, field: Run[]): number | null {
-  const mine = rank(e, run);
-  if (!mine) return null;
-  const key = variantOf(run).key;
-  let won = 0;
-  let n = 0;
-  for (const other of field) {
-    if (other.eval !== e.id || variantOf(other).key === key) continue;
-    const theirs = rank(e, other);
-    if (!theirs) continue;
-    n++;
-    const d = mine[0] - theirs[0] || mine[1] - theirs[1];
-    won += d < 0 ? 1 : d === 0 ? 0.5 : 0;
+  if (e.target != null) {
+    if (run.success) return clamp(50 + 50 * (1 - (run.ticks ?? e.budget_ticks) / e.budget_ticks));
+    return value == null ? null : clamp((50 * value) / e.target);
   }
-  return n === 0 ? null : won / n;
+  if (value == null) return null;
+  switch (e.base) {
+    case 'quest_points':
+      return clamp((100 * value) / QUEST_POINTS);
+    case 'total_level':
+      return clamp((100 * (value - START_LEVEL)) / (MAX_LEVEL - START_LEVEL));
+    case 'collection':
+      return clamp(logScale(value, 1000));
+    case 'team_wealth':
+      return clamp(logScale(value, 10_000_000));
+    default:
+      return null;
+  }
 }
 
 interface EvalScore {
-  /** The pairing's mean run score on the eval, 0 to 1 */
+  /** The pairing's mean points on the eval, 0 to 100 */
   score: number;
   runs: number;
 }
@@ -66,62 +62,38 @@ export interface Pairing {
   runs: Run[];
   /** By eval id; an eval the pairing didn't run is absent */
   evals: Map<string, EvalScore>;
-  /** The blended score, 0 to 1 */
+  /** Its total points: the sum of its per-eval points */
   score: number;
-  /** It ran every eval that has runs: a partial pairing's score is over fewer evals, so it ranks below every complete one */
+  /** It ran every eval that has runs */
   complete: boolean;
 }
 
-/**
- * Every pairing's per-eval and blended scores, from all runs; best first, every complete pairing
- * (one that ran every core eval) before any partial one, so a pairing that ran one eval well
- * (a thinking-level sweep) never outranks one that ran them all. A core eval is one at least half
- * the pairings ran: a new eval only a few have played (Hero's Quest) shows its cells but neither
- * blends into the score nor makes those few "complete" above everyone else.
- */
+/** Every pairing's points per eval and in total, from its own runs; most points first. */
 export function blendedScores(evals: Eval[], runs: Run[]): Pairing[] {
   const byPairing = new Map<string, Run[]>();
   for (const r of runs) {
     const key = variantOf(r).key;
     byPairing.set(key, [...(byPairing.get(key) ?? []), r]);
   }
-
-  const pairings = [...byPairing.values()].map(list => {
-    const scores = new Map<string, EvalScore>();
-    for (const e of evals) {
-      const own = list.filter(r => r.eval === e.id);
-      const s = mean(own.map(r => runScore(e, r, runs)));
-      if (s != null) scores.set(e.id, { score: s, runs: own.length });
-    }
-    return { variant: variantOf(list[0]), sample: list[0], runs: list, evals: scores, score: 0, complete: false };
-  });
-
-  // How every pairing did on each core eval, and over all of them
-  const core = evals.filter(e => pairings.filter(p => p.evals.has(e.id)).length * 2 >= pairings.length);
-  const evalMean = new Map<string, number>();
-  for (const e of core) {
-    const m = mean(pairings.map(p => p.evals.get(e.id)?.score));
-    if (m != null) evalMean.set(e.id, m);
-  }
-  const overall = mean([...evalMean.values()]) ?? 0;
-
-  for (const p of pairings) {
-    p.complete = [...evalMean.keys()].every(id => p.evals.has(id));
-    const leads = [...p.evals.entries()]
-      .filter(([id]) => evalMean.has(id))
-      .map(([id, s]) => s.score - evalMean.get(id)!);
-    // One more eval at the mean pulls a pairing with few evals toward the middle
-    p.score = clamp01(overall + leads.reduce((a, b) => a + b, 0) / (leads.length + 1));
-  }
-  return pairings.sort(
-    (a, b) =>
-      Number(b.complete) - Number(a.complete) || b.score - a.score || a.variant.name.localeCompare(b.variant.name)
-  );
+  const played = evals.filter(e => runs.some(r => r.eval === e.id));
+  return [...byPairing.values()]
+    .map(list => {
+      const scores = new Map<string, EvalScore>();
+      for (const e of played) {
+        const own = list.filter(r => r.eval === e.id);
+        const s = mean(own.map(r => runScore(e, r)));
+        if (s != null) scores.set(e.id, { score: s, runs: own.length });
+      }
+      const score = [...scores.values()].reduce((a, s) => a + s.score, 0);
+      const complete = played.every(e => scores.has(e.id));
+      return { variant: variantOf(list[0]), sample: list[0], runs: list, evals: scores, score, complete };
+    })
+    .sort((a, b) => b.score - a.score || a.variant.name.localeCompare(b.variant.name));
 }
 
-/** A 0–1 score as the 0–100 the site shows. */
+/** Points as the site shows them, whole. */
 export const formatScore = (score: number | null | undefined): string =>
-  score == null ? '–' : String(Math.round(score * 100));
+  score == null ? '–' : String(Math.round(score));
 
 /**
  * EthIQ's "best level" cut: of each model in each harness, only the thinking level that did best.
@@ -140,7 +112,7 @@ export function bestLevelKeys(ranked: Pick<Variant, 'key' | 'model' | 'agent'>[]
 }
 
 /**
- * Where a model places among the models on an eval: its best shown pairing's score there against
+ * Where a model places among the models on an eval: its best shown pairing's points there against
  * each other model's best pairing.
  */
 export function modelRank(

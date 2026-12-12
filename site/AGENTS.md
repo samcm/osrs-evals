@@ -71,11 +71,13 @@ the server's saves score them, every run replays), the counts from the data and 
 (opening it, its goal on hover), a credit line and the README, beside the real world map at its own
 scale with "Every run starts here" on Lumbridge and Dragon Slayer's sprite on Crandor. No other
 description line (the sidebar names the product). A toolbar with the Filters button, then the
-Leaderboard. The blended score is the hero: each row's score is a large number over a bar of its
-100 in the model's colour, so the order and the gaps read at a glance (no sentence restating the top
-row). Rank,
-pairing, its score, every pairing that ran every eval ranked above any that didn't, whose partial
-score is muted (a thinking-level sweep runs two evals), with "How it's scored" in the card's action.
+Leaderboard. The points are the hero: each row's points are a large number over a bar of all the
+points there are, in the model's colour, so the order and the gaps read at a glance (no sentence
+restating the top row). Points are absolute (`lib/score.ts`): each eval gives up to 100 on a fixed
+scale read from the run's own result, never from other runs, and a pairing's points are the sum
+over the evals it ran. Sam: a new model must never rebalance everyone, and a relative "score of
+100" was a larp. Rank, pairing, its points, most points first; a pairing that hasn't run every
+eval is muted, with "How it's scored" in the card's action.
 The per-eval results are secondary: a muted number per eval that more than one pairing ran (no
 tint), right-aligned under its eval's name (its sprite too from 2xl), the pairing's own result there
 on hover (finished how many and how fast, or its median amount), each opening that model's runs of

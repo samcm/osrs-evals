@@ -1,6 +1,6 @@
 /**
  * The overview: its one ranked list, the page's full width. Every pairing (a model in a harness) by
- * its blended score out of 100, then a cell per eval, headed by its sprite and name, with the
+ * its points (lib/score.ts: up to 100 an eval, summed), then a cell per eval, headed by its sprite and name, with the
  * pairing's own result there on hover (a blank cell is an eval it didn't run), then what its runs
  * cost; fifty to a page. An eval only one pairing ran has no column: one cell compares nothing.
  * On a phone the eval cells sit under the pairing's name, so the score stays in view beside it.
@@ -82,12 +82,20 @@ function Scoring({ evals }: { evals: Eval[] }): JSX.Element {
           ))}
         </ul>
         <p>
-          Each run scores 0 to 100 on its eval, head to head: the share of the other models' runs it beat. A finish
-          beats a miss, a faster finish beats a slower one, otherwise the further or higher result wins.
+          Each eval gives up to 100 points for what the run did in the game, on a fixed scale, so a new model never
+          moves anyone else's score. Points are the run's own result, scaled against the game itself:
         </p>
+        <ul className="flex list-disc flex-col gap-1 pl-4">
+          <li>Quest points: of the game's 145.</li>
+          <li>Total level: levels gained, of the 1,853 from a new character to every skill at 99.</li>
+          <li>Collection and team wealth: on a log scale, to 1,000 items and 10 million coins.</li>
+          <li>
+            A quest: 50 for finishing, plus up to 50 for how little of the game time it took; else 50 × how far it got.
+          </li>
+        </ul>
         <p>
-          A pairing's score is the average plus how far it beat or trailed everyone on each eval it ran. An eval it
-          skipped neither helps nor hurts, and a pairing that ran few evals stays nearer the middle.
+          A pairing's points are its average per eval, added up over every eval it ran. An eval it hasn't run adds
+          nothing.
         </p>
       </PopoverPanel>
     </Popover>
@@ -147,18 +155,15 @@ export function Leaderboard({
           ),
         }),
         col.accessor('score', {
-          header: 'Score of 100',
+          header: 'Points',
           meta: { className: 'w-px' },
           sortDescFirst: true,
-          // Complete pairings above partial ones, whichever way it sorts by score
-          sortingFn: (a, b) =>
-            Number(a.original.complete) - Number(b.original.complete) || a.original.score - b.original.score,
-          // A partial pairing's score is over the evals it ran: muted, and says so
-          // The row's answer: the number, large, over a bar of its 100
+          // A pairing that hasn't run every eval is muted: its points are over fewer evals
+          // The row's answer: the number, large, over a bar of the points there are
           cell: ({ row, getValue }) => (
             <span className={clsx('flex items-center gap-2', !row.original.complete && 'text-muted')}>
-              <span className="w-8 text-base font-semibold tabular-nums">{formatScore(getValue())}</span>
-              {/* A bar of its 100 in the model's colour, as on every chart, on lab ProgressBar's track; drawn
+              <span className="w-10 text-base font-semibold tabular-nums">{formatScore(getValue())}</span>
+              {/* A bar of the points there are, in the model's colour, as on every chart, on lab ProgressBar's track; drawn
                   here because ProgressBar is a block with its own label and margins, not a cell's inline bar */}
               <span
                 aria-hidden
@@ -169,7 +174,7 @@ export function Leaderboard({
               >
                 <span
                   className={clsx('block h-full rounded-full', row.original.variant.color.swatchClassName)}
-                  style={{ width: `${getValue() * 100}%` }}
+                  style={{ width: `${(100 * getValue()) / (100 * evals.length || 1)}%` }}
                 />
               </span>
             </span>
