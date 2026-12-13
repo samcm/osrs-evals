@@ -94,8 +94,8 @@ Write summary.json in this folder:
 - "summary": one sentence of at most 25 words on what the character did in game.
 - "chapters": 2 to 4, split where the character changed what it was doing. Their ticks (from \
 record.txt) cover tick 0 to {end_tick} in order without gaps; each has a "title" of 2 to 6 words \
-and a "text" of one sentence on what the character did, with game time as m:ss or h:mm:ss, never \
-ticks.
+and a "text" of one sentence of at most 35 words on the main things the character did, with game \
+time as m:ss or h:mm:ss, never ticks.
 
 Then run `{check}` and fix what it reports until it prints "ok".
 """
@@ -139,6 +139,7 @@ PLACES = {
     "the Barbarian Outpost": (2540, 3570), "Canifis": (3500, 3490),
 }
 NEAR_TILES = 45
+STAY_SECONDS = 30
 
 
 def place(x: int, z: int) -> str | None:
@@ -207,9 +208,15 @@ def record_of(run: dict, items: dict) -> list[tuple[int, str, str]]:
             out.append((e["tick"], "GAME", f"jumped (teleport, boat, stairs or respawn) to {where}"))
         elif k == "attempt":
             out.append((e["tick"], "GAME", f"attempt {e.get('attempt')} began"))
-    here = None
+    visits = []
     for tick, x, z, *_ in run.get("path", []):
-        if (now := place(x, z)) and now != here:
+        if (now := place(x, z)) and (not visits or visits[-1][1] != now):
+            visits.append((tick, now))
+    ends = [t for t, _ in visits[1:]] + [run.get("game_ticks") or float("inf")]
+    min_stay = STAY_SECONDS * 1000 / (run.get("tick_ms") or 600)
+    here = None
+    for (tick, now), end in zip(visits, ends):
+        if end - tick >= min_stay and now != here:
             out.append((tick, "GAME", f"arrived at {now}"))
             here = now
     name = lambda i: (items.get(str(i)) or {}).get("name") or f"item {i}"
@@ -306,6 +313,8 @@ def problems_run(raw: dict, end_tick: int) -> list[str]:
         prev = b
         if not str(c.get("title", "")).strip() or not str(c.get("text", "")).strip():
             out.append(f"chapter {n} needs a title and a text")
+        if (words := len(str(c.get("text", "")).split())) > 35:
+            out.append(f"chapter {n}'s text has {words} words; one sentence of at most 35")
         out += behind_the_scenes(f"chapter {n}", f"{c.get('title', '')} {c.get('text', '')}")
         if re.search(r"\btick", str(c.get("text", "")), re.I):
             out.append(f"chapter {n}'s text mentions ticks; use game time (m:ss)")
