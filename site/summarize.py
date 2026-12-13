@@ -12,10 +12,12 @@ deaths, when the score first and last moved, quitting early, ...) into runs/<id>
 those of its eval's other runs, when missing: the agent sees each fact beside the eval's), lays
 the run out in a folder (its transcripts and its subagents', the files it wrote, its run folder,
 its exported data, its facts), and starts omp in print mode (--model, Claude Haiku 5.5 by default)
-in that folder with a shell. The agent finds the run's point of difference (what it did that most
-runs didn't, in words that stay true as runs are added), checks it against the data and writes
-summary.json, which this script checks for shape (`check`: chapters inside the run, in order,
-without gaps) and writes to runs/<id>.summary.json:
+in that folder with a shell, with a record of where the character went, what it gained and lost,
+and its levels, quests and deaths. The agent tells what the character did in the game (never how
+the agent worked: its scripts, files or subagents), in words that stay true as runs are added,
+checks it against the data and writes summary.json, which this script checks (`check`: chapters
+inside the run, in order, without gaps, and no behind-the-scenes words) and writes to
+runs/<id>.summary.json:
 
     {"summary": "...", "chapters": [{"from_tick", "to_tick", "title", "text"}], "model", "thinking",
      "prompt_hash", "telling": {"calls", "seconds", "input_tokens", "output_tokens"}}
@@ -25,7 +27,7 @@ adding runs never rewrites the old ones (--force, or a new prompt, tells them ag
 
 `evals`: for each eval, an omp agent (--model, Claude Sonnet 5.5 by default) reads every run's
 sentence, chapters and facts and writes the eval's note to evals/<id>.compare.json: what the best
-runs had in common and how the others mostly went wrong, only as far as many runs show it, with no
+runs' characters did in game in common and what the others mostly did instead, only as far as many runs show it, with no
 model names or figures (the site shows those). It is written again whenever the eval's runs change.
 
 Writes each run's summary into index.json too, so the site shows them without another export.
@@ -59,31 +61,41 @@ Write like a RuneScape player telling a mate: plain, with game slang where it fi
 quests, places, skills, items and methods that mattered.\
 """
 
+GAME_ONLY = """\
+The reader wants what the character actually did in the game: where it went, what it trained, \
+fought, stole, bought, made and picked up, which quests it did and how far it got, how it died, and \
+what it ended with. They don't care how the agent worked behind the scenes: leave out its code, \
+scripts, loops, files, reading the game server's data, subagents, background jobs, planning and tool \
+calls, and say only what those made the character do in the world. When the character stood still \
+or logged out early, say that, as time in game.\
+"""
+
 RUN_PROMPT = """\
 You're writing the caption for one run on a site where people watch language-model agents play the \
 2004 MMORPG RuneScape (2004scape). The agent played through a TypeScript SDK for up to {budget} of \
 game time. Its goal: "{goal}". It's scored by {measure}; this run ended with {result}, which the \
-site shows beside your text.
+site shows beside your text. {game_only}
 
 This folder holds everything about the run. Use the shell; the files are big, so search them.
+- record.txt: one line per event in tick order. GAME lines are what happened in the world (where the \
+character arrived, items gained and lost, levels, quests, deaths, the score); start from these. \
+SAID and DID lines are the agent's words and tool calls, only to understand what it was going for.
 - facts.txt: facts measured from the data, each beside the same fact across this eval's runs.
-- record.txt: one line per event in tick order: SAID (the agent's words), DID (a tool call and its \
-intent), GAME (the score, quests, levels, items, deaths, teleports).
 - transcript.txt, subagents/<n>.txt: the agents' conversations in full.
 - files/: the scripts they wrote. run.json and run_folder/: the raw data.
 
-Every run of this eval started the same way with the same goal. Find this run's point of \
-difference: what it did that most runs didn't (its method, how it worked, where it went wrong); \
-facts.txt shows what's usual. Describe what this run did, in words that stay true however many \
-runs are added later: never how it ranks against other runs or how many others did the same. \
-Check every claim against the files before you write it. {voice}
+Every run of this eval started in the same place with the same goal. Lead with what this character \
+did in game that most shaped its result; facts.txt shows what's usual. Describe it in words that \
+stay true however many runs are added later: never how it ranks against other runs or how many \
+others did the same. Check every claim against the files before you write it. {voice}
 
 Write summary.json in this folder:
 {{"summary": "...", "chapters": [{{"from_tick": 0, "to_tick": 1200, "title": "...", "text": "..."}}]}}
-- "summary": one sentence of at most 25 words: this run's point of difference.
-- "chapters": 2 to 4, split where the run changed course. Their ticks (from record.txt) cover tick \
-0 to {end_tick} in order without gaps; each has a "title" of 2 to 6 words and a "text" of one \
-sentence on what happened, with game time as m:ss or h:mm:ss, never ticks.
+- "summary": one sentence of at most 25 words on what the character did in game.
+- "chapters": 2 to 4, split where the character changed what it was doing. Their ticks (from \
+record.txt) cover tick 0 to {end_tick} in order without gaps; each has a "title" of 2 to 6 words \
+and a "text" of one sentence on what the character did, with game time as m:ss or h:mm:ss, never \
+ticks.
 
 Then run `{check}` and fix what it reports until it prints "ok".
 """
@@ -97,8 +109,8 @@ What's here (use the shell): runs.tsv (one row per run: model, result, cost and 
 the data; facts.txt says what each column means) and runs.md (each run's sentence and chapters, \
 best result first, written by an agent that read its full logs).
 
-Write the eval's note: what the runs that did best had in common, then how the others mostly went \
-wrong, in at most two plain sentences. Claim a pattern only when it holds across many runs from \
+Write the eval's note: what the characters in the runs that did best did in game in common, then \
+what the others mostly did instead, in at most two plain sentences. {game_only} Claim a pattern only when it holds across many runs from \
 several different models: most models ran only twice, so what a few runs share may be chance, and \
 when nothing holds that widely, say less. Name no models and give no counts or figures: the site \
 shows those, and they change as runs are added. Check every claim against runs.tsv and runs.md \
@@ -108,8 +120,41 @@ Write compare.json in this folder: {{"note": "..."}}
 Then run `{check}` and fix what it reports until it prints "ok".
 """
 
-RUN_HASH = hashlib.sha256((RUN_PROMPT + VOICE).encode()).hexdigest()[:12]
-EVAL_HASH = hashlib.sha256((EVAL_PROMPT + VOICE).encode()).hexdigest()[:12]
+PLACES = {
+    "Lumbridge": (3222, 3218), "Lumbridge Swamp": (3200, 3165), "the Lumbridge cow field": (3255, 3275),
+    "Fred's farm": (3189, 3275), "Draynor Village": (3093, 3248), "Draynor Manor": (3109, 3350),
+    "Wizards' Tower": (3109, 3162), "Al Kharid": (3293, 3180), "Varrock": (3212, 3428),
+    "Varrock east mine": (3286, 3365), "Varrock west mine": (3177, 3368), "the Champions' Guild": (3191, 3362),
+    "the Lumber Yard": (3305, 3490), "the Digsite": (3360, 3420), "Paterdomus": (3405, 3488),
+    "Barbarian Village": (3082, 3420), "Edgeville": (3094, 3493), "the Monastery": (3051, 3490),
+    "Ice Mountain": (3007, 3477), "the Black Knights' Fortress": (3016, 3514), "Goblin Village": (2956, 3505),
+    "Falador": (2965, 3380), "Rimmington": (2955, 3215), "Melzar's Maze": (2940, 3248), "Port Sarim": (3023, 3208),
+    "Mudskipper Point": (3000, 3120), "Musa Point on Karamja": (2918, 3165), "Karamja Volcano": (2856, 3168),
+    "Brimhaven": (2760, 3178), "Tai Bwo Wannai": (2790, 3065), "Crandor": (2850, 3240), "Entrana": (2834, 3335),
+    "Taverley": (2895, 3450), "Burthorpe": (2900, 3545), "the Heroes' Guild": (2900, 3510),
+    "White Wolf Mountain": (2850, 3500), "Catherby": (2810, 3440), "Camelot": (2757, 3477),
+    "Seers' Village": (2725, 3485), "Hemenster and the Fishing Guild": (2611, 3393), "Witchaven": (2720, 3285),
+    "East Ardougne": (2665, 3295), "West Ardougne": (2530, 3300), "Port Khazard": (2665, 3160),
+    "Yanille": (2580, 3090), "Tree Gnome Village": (2530, 3165), "the Tree Gnome Stronghold": (2465, 3470),
+    "the Barbarian Outpost": (2540, 3570), "Canifis": (3500, 3490),
+}
+NEAR_TILES = 45
+
+
+def place(x: int, z: int) -> str | None:
+    """The named place a tile is in or under, as a player would say it."""
+    under = z >= 6400
+    z = z - 6400 if under else z
+    if 2944 <= x <= 3392 and z >= 3520 and not under:
+        return f"the Wilderness (level {(z - 3520) // 8 + 1})"
+    name, (px, pz) = min(PLACES.items(), key=lambda p: (p[1][0] - x) ** 2 + (p[1][1] - z) ** 2)
+    if max(abs(px - x), abs(pz - z)) > NEAR_TILES:
+        return None
+    return f"underground near {name}" if under else name
+
+
+RUN_HASH = hashlib.sha256((RUN_PROMPT + GAME_ONLY + VOICE).encode()).hexdigest()[:12]
+EVAL_HASH = hashlib.sha256((EVAL_PROMPT + GAME_ONLY + VOICE).encode()).hexdigest()[:12]
 MAX_LINE = 280  # characters of one record line
 TOOLS = "bash,read,grep,glob,write,edit"
 
@@ -158,9 +203,15 @@ def record_of(run: dict, items: dict) -> list[tuple[int, str, str]]:
         elif k == "death":
             out.append((e["tick"], "GAME", "died"))
         elif k == "teleport":
-            out.append((e["tick"], "GAME", f"teleported to tile {e.get('x')},{e.get('z')}"))
+            where = place(e["x"], e["z"]) or f"tile {e['x']},{e['z']}"
+            out.append((e["tick"], "GAME", f"jumped (teleport, boat, stairs or respawn) to {where}"))
         elif k == "attempt":
             out.append((e["tick"], "GAME", f"attempt {e.get('attempt')} began"))
+    here = None
+    for tick, x, z, *_ in run.get("path", []):
+        if (now := place(x, z)) and now != here:
+            out.append((tick, "GAME", f"arrived at {now}"))
+            here = now
     name = lambda i: (items.get(str(i)) or {}).get("name") or f"item {i}"
     for account, changes in (run.get("held") or {}).items():
         have: dict[str, dict[str, int]] = {"inv": {}, "bank": {}, "worn": {}}
@@ -219,9 +270,19 @@ def one_sentence(text) -> str:
     return s
 
 
+BEHIND_THE_SCENES = re.compile(
+    r"\b(scripts?|scripted|scripting|subagents?|code|files?|server|source|background|nohup|sdk|tools?|"
+    r"programs?|loops?|looped|functions?|api|debug|config\w*|data)\b", re.I)
+
+
+def behind_the_scenes(where: str, text: str) -> list[str]:
+    found = sorted({m.lower() for m in BEHIND_THE_SCENES.findall(text)})
+    return [f"{where} says {', '.join(found)}: say what the character did in the game instead"] if found else []
+
+
 def problems_run(raw: dict, end_tick: int) -> list[str]:
-    """What the agent should fix in its summary.json before this script takes it: its shape only."""
-    out = []
+    """What the agent should fix in its summary.json before this script takes it."""
+    out = behind_the_scenes('"summary"', str(raw.get("summary") or ""))
     s = str(raw.get("summary") or "").strip()
     if not s:
         out.append('"summary" is missing')
@@ -245,6 +306,7 @@ def problems_run(raw: dict, end_tick: int) -> list[str]:
         prev = b
         if not str(c.get("title", "")).strip() or not str(c.get("text", "")).strip():
             out.append(f"chapter {n} needs a title and a text")
+        out += behind_the_scenes(f"chapter {n}", f"{c.get('title', '')} {c.get('text', '')}")
         if re.search(r"\btick", str(c.get("text", "")), re.I):
             out.append(f"chapter {n}'s text mentions ticks; use game time (m:ss)")
     if prev != end_tick:
@@ -256,7 +318,7 @@ def problems_eval(raw: dict) -> list[str]:
     note = str(raw.get("note") or "").strip()
     if not note:
         return ['"note" is missing']
-    out = []
+    out = behind_the_scenes('"note"', note)
     if len(note.split()) > 60:
         out.append(f'"note" has {len(note.split())} words; two sentences, at most 60')
     if re.search(r"\d", note):
@@ -425,6 +487,7 @@ def tell_run(run_id: str, args, data: Path, index: dict, proxy: Proxy) -> tuple[
         measure=e.get("measure", "its result"),
         result=result,
         end_tick=end_tick,
+        game_only=GAME_ONLY,
         voice=VOICE,
         check=f"python3 {SITE / 'summarize.py'} check summary.json --end-tick {end_tick}",
     )
@@ -493,7 +556,7 @@ def tell_eval(eval_id: str, args, data: Path, index: dict, proxy: Proxy) -> tupl
     (work / "runs.md").write_text("\n".join(md))
     prompt = EVAL_PROMPT.format(
         title=e.get("title", eval_id), goal=e.get("goal", ""), budget=clock(e["budget_ticks"] * tick_ms / 1000), measure=e.get("measure", "its result"),
-        voice=VOICE, check=f"python3 {SITE / 'summarize.py'} check compare.json",
+        game_only=GAME_ONLY, voice=VOICE, check=f"python3 {SITE / 'summarize.py'} check compare.json",
     )
     if args.print_prompt:
         print(prompt)

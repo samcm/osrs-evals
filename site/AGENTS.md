@@ -480,10 +480,13 @@ everywhere: a faint dashed ring or underline on its icon, "≈" and one line of 
   the data, no model (`site/runlog.py`: subagents, background jobs, accounts, deaths, when the score
   first and last moved, quitting early; `runs/<id>.facts.json`), then an agent (Haiku 5.5) with a
   shell in a folder holding the run's full transcripts, scripts and run folder writes
-  `runs/<id>.summary.json`: one sentence on the run's point of difference, in words that stay true
-  as runs are added (never a rank), and `chapters` on ticks from the data. Written once per run.
+  `runs/<id>.summary.json`: one sentence on what the character did in the game (where it went,
+  what it trained, fought, bought or made, its quests and deaths), never how the agent worked
+  (scripts, files, subagents; `check` rejects those words), in words that stay true as runs are
+  added (never a rank), and `chapters` on ticks from the data. Written once per run and prompt.
   `evals`: per eval, an agent (Sonnet 5.5) writes `evals/<id>.compare.json`'s `note`: what the best
-  runs had in common and how the rest went wrong, with no model names or figures. Rankings
+  runs' characters did in game in common and what the rest did instead, with no model names or
+  figures. Rankings
   ("fastest", "cheapest") are computed from the facts, never written by a model. The site never
   calls a model.
 - One clock: every `seconds` counts from the harness's first sample; every `tick` counts straight
