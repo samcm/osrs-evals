@@ -518,6 +518,7 @@ def tell_run(run_id: str, args, data: Path, index: dict, proxy: Proxy) -> tuple[
     except Exception as err:
         return run_id, f"failed: {err} (omp exit {cost['exit']}, {cost['failed_calls']} failed calls; {work / 'omp.log'})", cost
     out.write_text(json.dumps({**told, **stamp, "telling": cost}, separators=(",", ":")))
+    shutil.rmtree(work, ignore_errors=True)
     return run_id, "told", cost
 
 
@@ -602,7 +603,7 @@ def main() -> None:
         if name == "runs":
             p.add_argument("logs", nargs="+", help="the logs dirs the runs were exported from")
         p.add_argument("--data", default="site/public/data")
-        p.add_argument("--work", default="site/.summarize", help="where each run's or eval's folder is laid out for its agent")
+        p.add_argument("--work", default="site/.summarize", help="where each run's or eval's folder is laid out for its agent (a told run's is removed; a failed run's is kept)")
         p.add_argument("--model", default=model)
         p.add_argument("--thinking", default="medium", help="off, minimal, low, medium, high, xhigh or max")
         p.add_argument("--omp", default=shutil.which("omp") or "omp")
