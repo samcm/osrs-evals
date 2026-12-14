@@ -436,7 +436,10 @@ def omp(folder: Path, prompt: str, tag: str, args, proxy: Proxy) -> dict:
         "--tools", TOOLS, "--session-dir", str(sessions), "--max-time", args.max_time, prompt,
     ]
     t0 = time.monotonic()
-    p = subprocess.run(cmd, cwd=folder, env={**os.environ, "HOME": str(home)}, capture_output=True, text=True)
+    # omp reports its own usage to the auth broker when it sees the broker's variables, and the
+    # gateway already reports these calls, so the agent gets an environment without them
+    env = {k: v for k, v in os.environ.items() if k not in ("OMP_AUTH_BROKER_URL", "OMP_AUTH_BROKER_TOKEN")}
+    p = subprocess.run(cmd, cwd=folder, env={**env, "HOME": str(home)}, capture_output=True, text=True)
     seconds = round(time.monotonic() - t0, 1)
     (folder / "omp.log").write_text(p.stdout + p.stderr)
     usage = {"input": 0, "cacheRead": 0, "cacheWrite": 0, "output": 0}
