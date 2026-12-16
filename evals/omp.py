@@ -35,11 +35,13 @@ BUDGET_LEVELS = {1024: "minimal", 2048: "low", 8192: "medium", 16384: "high", 32
 # Qwen4 35B A3B has no reference in omp: the endpoint's window (458,752 in, 65,536 out), every
 # reasoning_effort it accepts but none, and images, which it reads. Ergo has no reference either: the
 # endpoint's window (1,048,576 in, 131,072 out), every effort but none, and no images (400 "unsupported
-# multimodal content").
+# multimodal content"). DeepSeek V4.1 Flash 1214 is the endpoint's deepseek-v4.1-flash after its December
+# weights: its window (1,048,576 in, 131,072 out), efforts low, high and max, and images.
 PRIVATE_MODELS = {
     "qwen3.8-27b": {"thinking": {"mode": "effort", "efforts": ["low", "medium", "xhigh"]}, "compat": {"thinkingFormat": "openai"}, "contextWindow": 196608, "maxTokens": 65536, "input": ["text"]},
     "qwen4-35b-a3b": {"thinking": {"mode": "effort", "efforts": ["minimal", "low", "medium", "high", "xhigh", "max"]}, "compat": {"thinkingFormat": "openai"}, "contextWindow": 458752, "maxTokens": 65536, "input": ["text", "image"]},
     "ergo": {"thinking": {"mode": "effort", "efforts": ["minimal", "low", "medium", "high", "xhigh", "max"]}, "compat": {"thinkingFormat": "openai"}, "contextWindow": 1048576, "maxTokens": 131072, "input": ["text"]},
+    "deepseek-v4.1-flash-1214": {"thinking": {"mode": "effort", "efforts": ["low", "high", "max"]}, "compat": {"thinkingFormat": "openai"}, "contextWindow": 1048576, "maxTokens": 131072, "input": ["text", "image"]},
 }
 
 
