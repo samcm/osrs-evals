@@ -44,6 +44,12 @@ PRIVATE_MODELS = {
     "deepseek-v4.1-flash-1214": {"thinking": {"mode": "effort", "efforts": ["low", "high", "xhigh", "max"]}, "compat": {"thinkingFormat": "openai"}, "contextWindow": 1048576, "maxTokens": 131072, "input": ["text", "image"]},
 }
 
+# omp 19.0.1's catalog predates these models, so it would give them its defaults for an unknown id
+# (128,000 tokens in, 16,384 out, no images).
+NEW_MODELS = {
+    "anthropic/claude-opus-5-6": {"api": "anthropic-messages", "name": "Claude Opus 5.6", "reasoning": True, "thinking": {"mode": "anthropic-adaptive", "efforts": ["low", "medium", "high", "xhigh", "max"]}, "contextWindow": 1000000, "maxTokens": 128000, "input": ["text", "image"]},
+}
+
 
 @solver
 def omp(thinking: str = "high", version: str = VERSION, model: str | None = None):
@@ -78,6 +84,8 @@ def omp(thinking: str = "high", version: str = VERSION, model: str | None = None
         config = {"baseUrl": f"{BRIDGE}/v1", "apiKey": "inspect", "auth": "apiKey"}
         if provider == "private":
             config |= {"api": "openai-completions", "models": [{"id": model_id, **PRIVATE_MODELS.get(model_id, {})}]}
+        elif name in NEW_MODELS:
+            config |= {"models": [{"id": model_id, **NEW_MODELS[name]}]}
         await sb.write_file(f"{HOME}/.omp/agent/models.yml", json.dumps({"providers": {provider: config}}))
         # omp's own intent field on every tool call (off by default in print mode), no update check, and
         # no retries: a failed model call reaches the agent as it failed (omp retries 10 times by default).
