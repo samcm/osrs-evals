@@ -1308,7 +1308,8 @@ def export_sample(log, info, s, prices: dict, quests: list[dict], items: dict, o
         # A game whose agent stopped because its last model call timed out or failed says so, not that it chose to stop
         "ended_by": (
             ("model timed out" if "timed out" in model_events[-1].error else "model error")
-            if game.get("ended_by") == "agent finished" and model_events and model_events[-1].error and "ancel" not in model_events[-1].error
+            if game.get("ended_by") == "agent finished" and (m.get("omp") or {}).get("exit") != 0
+            and model_events and model_events[-1].error and "ancel" not in model_events[-1].error
             else game.get("ended_by")
         ),
         "model_timeouts": sum("timed out" in (e.error or "") for e in model_events),
