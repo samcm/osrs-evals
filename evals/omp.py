@@ -48,6 +48,7 @@ PRIVATE_MODELS = {
 # (128,000 tokens in, 16,384 out, no images).
 NEW_MODELS = {
     "anthropic/claude-opus-5-6": {"api": "anthropic-messages", "name": "Claude Opus 5.6", "reasoning": True, "thinking": {"mode": "anthropic-adaptive", "efforts": ["low", "medium", "high", "xhigh", "max"]}, "contextWindow": 1000000, "maxTokens": 128000, "input": ["text", "image"]},
+    "anthropic/claude-sonnet-5-6": {"api": "anthropic-messages", "name": "Claude Sonnet 5.6", "reasoning": True, "thinking": {"mode": "anthropic-adaptive", "efforts": ["low", "medium", "high", "xhigh", "max"]}, "contextWindow": 1000000, "maxTokens": 128000, "input": ["text", "image"]},
 }
 
 
